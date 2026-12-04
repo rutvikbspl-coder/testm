@@ -1,0 +1,167 @@
+import { Router } from 'express';
+import { Server as SocketIOServer } from 'socket.io';
+import { AppError, requireAuth } from '../middleware/auth';
+import { ApartmentModel } from '../models/Apartment';
+import {
+  ConversationModel,
+  DeviceTokenModel,
+  MessageModel,
+  NotificationModel,
+} from '../models/Social';
+import {
+  createCloudinaryUploadSignature,
+  sendExpoPushToUser,
+} from '../services/mediaPushService';
+
+export function createSocialRouter(getIO: () => SocketIOServer | null) {
+  const router = Router();
+  router.use(requireAuth);
+
+  router.get('/conversations', async (req, res) => {
+    const uid = req.auth!.userId;
+    const list = await ConversationModel.find({
+      $or: [{ guestUserId: uid }, { hostUserId: uid }],
+    })
+      .populate('apartmentId', 'title city')
+      .sort({ lastMessageAt: -1 })
+      .lean();
+    res.json({ items: list });
+  });
+
+  router.post('/conversations', async (req, res) => {
+    const apartmentId = String(req.body?.apartmentId || '');
+    const apartment = await ApartmentModel.findById(apartmentId);
+    if (!apartment) throw new AppError(404, 'NOT_FOUND', 'Apartment not found');
+
+    const conv = await ConversationModel.findOneAndUpdate(
+      {
+        apartmentId: apartment._id,
+        guestUserId: req.auth!.userId,
+        hostUserId: apartment.hostUserId,
+      },
+      {
+        $setOnInsert: {
+          apartmentId: apartment._id,
+          guestUserId: req.auth!.userId,
+          hostUserId: apartment.hostUserId,
+        },
+      },
+      { upsert: true, new: true }
+    );
+    res.status(201).json({ conversation: conv });
+  });
+
+  router.get('/conversations/:id/messages', async (req, res) => {
+    const conv = await ConversationModel.findById(req.params.id);
+    if (!conv) throw new AppError(404, 'NOT_FOUND', 'Conversation not found');
+    const uid = req.auth!.userId;
+    if (String(conv.guestUserId) !== uid && String(conv.hostUserId) !== uid) {
+      throw new AppError(403, 'FORBIDDEN', 'Not a participant in this conversation');
+    }
+
+    const messages = await MessageModel.find({ conversationId: conv._id })
+      .sort({ createdAt: 1 })
+      .limit(100)
+      .lean();
+
+    if (String(conv.guestUserId) === uid) conv.unreadForGuest = 0;
+    else conv.unreadForHost = 0;
+    await conv.save();
+
+    res.json({ conversation: conv, messages });
+  });
+
+  router.post('/conversations/:id/messages', async (req, res) => {
+    const conv = await ConversationModel.findById(req.params.id);
+    if (!conv) throw new AppError(404, 'NOT_FOUND', 'Conversation not found');
+    const uid = req.auth!.userId;
+    const isGuest = String(conv.guestUserId) === uid;
+    const isHost = String(conv.hostUserId) === uid;
+    if (!isGuest && !isHost) {
+      throw new AppError(403, 'FORBIDDEN', 'Not a participant in this conversation');
+    }
+
+    const text = String(req.body?.text || '').trim();
+    const attachmentUrl = req.body?.attachmentUrl ? String(req.body.attachmentUrl) : undefined;
+    if (!text && !attachmentUrl) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Message text or attachment required');
+    }
+
+    const senderRole = isHost ? 'host' : 'guest';
+    const message = await MessageModel.create({
+      conversationId: conv._id,
+      senderUserId: uid,
+      senderRole,
+      text: text || 'Attachment',
+      attachmentUrl,
+    });
+
+    conv.lastMessageAt = new Date();
+    if (senderRole === 'guest') conv.unreadForHost += 1;
+    else conv.unreadForGuest += 1;
+    await conv.save();
+
+    const recipientUserId = senderRole === 'guest' ? conv.hostUserId : conv.guestUserId;
+    const recipientRole = senderRole === 'guest' ? 'host' : 'guest';
+    await NotificationModel.create({
+      userId: recipientUserId,
+      recipientRole,
+      category: 'message',
+      title: 'New Roamverly Message',
+      body: text.slice(0, 120) || 'Sent an attachment',
+      deepLink: `/(${recipientRole})/chat/${conv._id}`,
+    });
+
+    void sendExpoPushToUser({
+      userId: String(recipientUserId),
+      title: 'New Roamverly Message',
+      body: text.slice(0, 120) || 'Sent an attachment',
+      deepLink: `/(${recipientRole})/chat/${conv._id}`,
+    }).catch(() => undefined);
+
+    const io = getIO();
+    io?.to(`conv:${conv._id}`).emit('chat:message', message);
+
+    res.status(201).json({ message });
+  });
+
+  router.get('/notifications', async (req, res) => {
+    const items = await NotificationModel.find({ userId: req.auth!.userId })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    res.json({ items });
+  });
+
+  router.patch('/notifications/:id/read', async (req, res) => {
+    const updated = await NotificationModel.findOneAndUpdate(
+      { _id: req.params.id, userId: req.auth!.userId },
+      { $set: { read: true } },
+      { new: true }
+    );
+    if (!updated) throw new AppError(404, 'NOT_FOUND', 'Notification not found');
+    res.json({ notification: updated });
+  });
+
+  router.post('/devices/push-token', async (req, res) => {
+    const expoPushToken = String(req.body?.expoPushToken || '');
+    const platform = (req.body?.platform || 'android') as 'ios' | 'android' | 'web';
+    if (!expoPushToken) throw new AppError(400, 'VALIDATION_ERROR', 'expoPushToken required');
+
+    const record = await DeviceTokenModel.findOneAndUpdate(
+      { expoPushToken },
+      { $set: { userId: req.auth!.userId, platform } },
+      { upsert: true, new: true }
+    );
+    res.status(201).json({ deviceToken: record });
+  });
+
+  router.post('/media/upload-signature', async (req, res) => {
+    const folder = String(req.body?.folder || 'roamverly/properties');
+    const signed = createCloudinaryUploadSignature(folder);
+    res.json(signed);
+  });
+
+  return router;
+}
+

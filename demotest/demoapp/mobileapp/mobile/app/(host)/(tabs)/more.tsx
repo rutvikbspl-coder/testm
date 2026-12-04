@@ -1,0 +1,282 @@
+import React, { useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  AppHeader,
+  Badge,
+  Button,
+  Card,
+  DemoBanner,
+  Divider,
+  InputField,
+  ScreenWrapper,
+  StatusBanner,
+} from '../../../src/components/UI';
+import { useAppState } from '../../../src/store/AppStateContext';
+import { BrandColors, BrandMeta, Radii, SemanticColors, Spacing, Typography } from '../../../src/theme/tokens';
+
+export default function HostMoreScreen() {
+  const {
+    currentUser,
+    switchRole,
+    logout,
+    conversations,
+    updateHostProfile,
+    quickTemplates,
+    addQuickReplyTemplate,
+    deleteQuickReplyTemplate,
+  } = useAppState();
+
+  const hostId = currentUser?.hostProfile?.id || 'host_01';
+  const unreadChats = conversations
+    .filter((c) => c.hostId === hostId)
+    .reduce((s, c) => s + c.unreadForHost, 0);
+
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [bizName, setBizName] = useState(currentUser?.hostProfile?.businessName || '');
+  const [bizAddress, setBizAddress] = useState(currentUser?.hostProfile?.address || '');
+  const [bizBio, setBizBio] = useState(currentUser?.hostProfile?.bio || '');
+  const [payoutBank, setPayoutBank] = useState(currentUser?.hostProfile?.payoutBankLabel || '');
+
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [tplTitle, setTplTitle] = useState('');
+  const [tplBody, setTplBody] = useState('');
+  const [notice, setNotice] = useState<string | undefined>();
+
+  return (
+    <ScreenWrapper padded={false} keyboardAvoid>
+      <DemoBanner
+        roleLabel="HOST ACCOUNT"
+        onSwitchRole={() => {
+          logout();
+          router.replace('/(auth)/welcome');
+        }}
+      />
+      <AppHeader
+        title="More & Host Settings"
+        subtitle={currentUser?.hostProfile?.businessName || currentUser?.name}
+      />
+
+      <View style={styles.wrap}>
+        {notice ? (
+          <StatusBanner tone="success" message={notice} onDismiss={() => setNotice(undefined)} />
+        ) : null}
+
+        <Card>
+          <View style={styles.profileRow}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{currentUser?.initials || 'MN'}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.name}>{currentUser?.hostProfile?.businessName || currentUser?.name}</Text>
+              <Text style={styles.sub}>{currentUser?.hostProfile?.address}</Text>
+              <Badge
+                label={
+                  currentUser?.hostProfile?.verificationStatus === 'verified'
+                    ? 'Provider Verified • Route Active'
+                    : 'Pending Verification'
+                }
+                bg={SemanticColors.successSoft}
+                fg={SemanticColors.success}
+              />
+            </View>
+            <Button
+              title={editingProfile ? 'Close' : 'Edit'}
+              size="sm"
+              variant="outline"
+              onPress={() => {
+                setBizName(currentUser?.hostProfile?.businessName || '');
+                setBizAddress(currentUser?.hostProfile?.address || '');
+                setBizBio(currentUser?.hostProfile?.bio || '');
+                setPayoutBank(currentUser?.hostProfile?.payoutBankLabel || '');
+                setEditingProfile((v) => !v);
+              }}
+            />
+          </View>
+          <Divider />
+          <Text style={styles.bankLabel}>
+            Payout Account: {currentUser?.hostProfile?.payoutBankLabel}
+          </Text>
+
+          {editingProfile ? (
+            <View style={{ marginTop: 12 }}>
+              <InputField label="Business / Residence Name" value={bizName} onChangeText={setBizName} />
+              <InputField label="Primary Address" value={bizAddress} onChangeText={setBizAddress} />
+              <InputField label="Host Bio" value={bizBio} onChangeText={setBizBio} multiline />
+              <InputField label="Verified Payout Bank" value={payoutBank} onChangeText={setPayoutBank} />
+              <Button
+                title="Save Host Profile"
+                variant="gold"
+                size="sm"
+                onPress={() => {
+                  updateHostProfile({
+                    businessName: bizName.trim() || currentUser?.hostProfile?.businessName,
+                    address: bizAddress.trim() || currentUser?.hostProfile?.address,
+                    bio: bizBio.trim() || currentUser?.hostProfile?.bio,
+                    payoutBankLabel: payoutBank.trim() || currentUser?.hostProfile?.payoutBankLabel,
+                  });
+                  setEditingProfile(false);
+                  setNotice('Host business profile & payout account updated.');
+                }}
+              />
+            </View>
+          ) : null}
+        </Card>
+
+        <Card style={styles.menuCard}>
+          <TouchableOpacity onPress={() => router.push('/(host)/earnings')} style={styles.menuRow}>
+            <Ionicons name="wallet-outline" size={20} color={BrandColors.deepNavy} />
+            <Text style={styles.menuText}>Earnings & Admin Escrow (+8h)</Text>
+            <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
+          </TouchableOpacity>
+          <Divider />
+          <TouchableOpacity onPress={() => router.push('/(host)/messages')} style={styles.menuRow}>
+            <Ionicons name="chatbubble-ellipses-outline" size={20} color={BrandColors.deepNavy} />
+            <Text style={styles.menuText}>
+              Guest Messages {unreadChats > 0 ? `(${unreadChats} unread)` : ''}
+            </Text>
+            <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
+          </TouchableOpacity>
+          <Divider />
+          <TouchableOpacity onPress={() => router.push('/(host)/notifications')} style={styles.menuRow}>
+            <Ionicons name="notifications-outline" size={20} color={BrandColors.deepNavy} />
+            <Text style={styles.menuText}>Notifications & Reminders</Text>
+            <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
+          </TouchableOpacity>
+          <Divider />
+          <TouchableOpacity onPress={() => router.push('/(host)/reviews')} style={styles.menuRow}>
+            <Ionicons name="star-outline" size={20} color={BrandColors.deepNavy} />
+            <Text style={styles.menuText}>Reviews & Replies</Text>
+            <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
+          </TouchableOpacity>
+          <Divider />
+          <TouchableOpacity onPress={() => router.push('/(host)/units')} style={styles.menuRow}>
+            <Ionicons name="layers-outline" size={20} color={BrandColors.deepNavy} />
+            <Text style={styles.menuText}>Units & Property Mapping</Text>
+            <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
+          </TouchableOpacity>
+          <Divider />
+          <TouchableOpacity onPress={() => setShowTemplates((v) => !v)} style={styles.menuRow}>
+            <Ionicons name="flash-outline" size={20} color={BrandColors.deepNavy} />
+            <Text style={styles.menuText}>Quick Reach-Out Templates ({quickTemplates.length})</Text>
+            <Ionicons
+              name={showTemplates ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={SemanticColors.textMuted}
+            />
+          </TouchableOpacity>
+        </Card>
+
+        {showTemplates ? (
+          <Card style={styles.tplCard}>
+            <Text style={styles.tplHeading}>Saved Host Quick-Reply Templates</Text>
+            {quickTemplates.map((tpl) => (
+              <View key={tpl.id} style={styles.tplItem}>
+                <View style={styles.tplTop}>
+                  <Text style={styles.tplTitle}>{tpl.title}</Text>
+                  <TouchableOpacity onPress={() => deleteQuickReplyTemplate(tpl.id)}>
+                    <Ionicons name="trash-outline" size={16} color={SemanticColors.danger} />
+                  </TouchableOpacity>
+                </View>
+                <Text style={styles.tplBody}>{tpl.body}</Text>
+              </View>
+            ))}
+            <Divider />
+            <InputField
+              label="New Template Title"
+              placeholder="e.g., Late Night Self Check-in"
+              value={tplTitle}
+              onChangeText={setTplTitle}
+            />
+            <InputField
+              label="Message Text"
+              placeholder="Type your reusable reach-out message..."
+              value={tplBody}
+              onChangeText={setTplBody}
+              multiline
+            />
+            <Button
+              title="+ Save Custom Template"
+              size="sm"
+              variant="gold"
+              onPress={() => {
+                if (!tplTitle.trim() || !tplBody.trim()) return;
+                addQuickReplyTemplate(tplTitle, tplBody, 'custom');
+                setTplTitle('');
+                setTplBody('');
+                setNotice('Saved custom quick-reply template for guest chats.');
+              }}
+            />
+          </Card>
+        ) : null}
+
+        <Card style={styles.supportCard}>
+          <Text style={styles.supportTitle}>External Support Contact (Option 1)</Text>
+          <Text style={styles.supportText}>
+            {BrandMeta.supportEmail} • {BrandMeta.supportPhone}
+          </Text>
+          <Text style={styles.supportHint}>
+            Host verification & payout exceptions are handled via secure operational review outside the app in Option 1.
+          </Text>
+        </Card>
+
+        <Button
+          title="Switch to Guest Mode"
+          variant="gold"
+          icon="compass-outline"
+          onPress={() => {
+            switchRole('guest');
+            router.replace('/(guest)/explore');
+          }}
+        />
+
+        <Button
+          title="Log Out / Switch Demo Role"
+          variant="outline"
+          icon="log-out-outline"
+          onPress={() => {
+            logout();
+            router.replace('/(auth)/welcome');
+          }}
+        />
+      </View>
+    </ScreenWrapper>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { padding: Spacing.lg, gap: 14 },
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatar: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: BrandColors.warmGoldSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { color: BrandColors.deepNavy, fontWeight: '800', fontSize: 17 },
+  name: { ...Typography.h2, color: BrandColors.deepNavy },
+  sub: { ...Typography.caption, color: SemanticColors.textSecondary, marginVertical: 3 },
+  bankLabel: { ...Typography.caption, color: BrandColors.deepNavy, fontWeight: '700' },
+  menuCard: { paddingVertical: 10 },
+  menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
+  menuText: { ...Typography.bodySemi, color: BrandColors.deepNavy, flex: 1 },
+  tplCard: { gap: 8, backgroundColor: '#FFFDF8', borderColor: BrandColors.warmGold },
+  tplHeading: { ...Typography.h3, color: BrandColors.deepNavy },
+  tplItem: {
+    padding: 10,
+    borderRadius: Radii.md,
+    backgroundColor: BrandColors.white,
+    borderWidth: 1,
+    borderColor: SemanticColors.border,
+  },
+  tplTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  tplTitle: { ...Typography.bodySemi, color: BrandColors.deepNavy },
+  tplBody: { ...Typography.caption, color: SemanticColors.textSecondary, marginTop: 4 },
+  supportCard: { backgroundColor: '#EEF2F8' },
+  supportTitle: { ...Typography.bodySemi, color: BrandColors.deepNavy },
+  supportText: { ...Typography.caption, color: SemanticColors.textSecondary, marginTop: 4 },
+  supportHint: { ...Typography.caption, color: SemanticColors.textMuted, marginTop: 4 },
+});

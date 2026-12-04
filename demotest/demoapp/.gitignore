@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build outputs & mobile binaries
+dist/
+**/dist/
+web-build/
+.expo/
+*.apk
+*.aab
+*.ipa
+
+# Env & logs
+.env
+.env*.local
+*.log
+.DS_Store
+

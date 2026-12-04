@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "Roamverly",
+    "slug": "roamverly",
+    "scheme": "roamverly",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "primaryColor": "#14213D",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.roamverly.app"
+    },
+    "android": {
+      "package": "com.roamverly.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#14213D",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-image",
+      "expo-secure-store"
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "59204a61-23ae-4686-b644-a409c66b2027"
+      }
+    },
+    "owner": "rutvik303",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/59204a61-23ae-4686-b644-a409c66b2027"
+    }
+  }
+}

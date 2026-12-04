@@ -1,0 +1,173 @@
+{
+  "info": {
+    "name": "Roamverly Option 1 MVP API",
+    "_postman_id": "roamverly-option1-v1",
+    "description": "Versioned REST API collection for Roamverly Option 1 (Guest, Host, and Read-Only Admin Payment Viewer).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000/api/v1" },
+    { "key": "guestToken", "value": "" },
+    { "key": "hostToken", "value": "" },
+    { "key": "adminToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Request Email OTP",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/otp/request",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"guest.demo@roamverly.example\"\n}" }
+          }
+        },
+        {
+          "name": "Verify Email OTP",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/otp/verify",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"guest.demo@roamverly.example\",\n  \"code\": \"123456\"\n}" }
+          }
+        },
+        {
+          "name": "Provisioned Admin Login (Read-Only)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/admin/login",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"admin.readonly@roamverly.example\",\n  \"password\": \"RoamverlyAdminReadOnly!2026\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Guest",
+      "item": [
+        {
+          "name": "List Featured Apartments",
+          "request": { "method": "GET", "url": "{{baseUrl}}/apartments?featured=true" }
+        },
+        {
+          "name": "Search Apartments (Dates & Guests)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/apartments/search?city=Bengaluru&guests=2&checkInDate=2026-12-10&checkOutDate=2026-12-12"
+          }
+        },
+        {
+          "name": "Create Booking (Atomic Hold)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{guestToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/bookings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"apartmentId\": \"REPLACE_APARTMENT_ID\",\n  \"checkInDate\": \"2026-12-10\",\n  \"checkOutDate\": \"2026-12-12\",\n  \"adults\": 2,\n  \"children\": 0,\n  \"promoCode\": \"ROAM500\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Create Payment Order",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{guestToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/payments/orders",
+            "body": { "mode": "raw", "raw": "{\n  \"bookingId\": \"REPLACE_BOOKING_ID\",\n  \"method\": \"UPI\"\n}" }
+          }
+        },
+        {
+          "name": "Razorpay Webhook (Idempotent)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-razorpay-signature", "value": "mock_webhook_sig" }
+            ],
+            "url": "{{baseUrl}}/payments/webhooks/razorpay",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"evt_demo_001\",\n  \"eventType\": \"payment.captured\",\n  \"orderId\": \"REPLACE_ORDER_ID\",\n  \"paymentId\": \"pay_demo_001\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Host",
+      "item": [
+        {
+          "name": "Host Dashboard",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{hostToken}}" }],
+            "url": "{{baseUrl}}/host/dashboard"
+          }
+        },
+        {
+          "name": "Verify Guest Check-In",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{hostToken}}" }],
+            "url": "{{baseUrl}}/host/bookings/REPLACE_BOOKING_ID/check-in"
+          }
+        },
+        {
+          "name": "Verify Guest Check-Out (+8h Settlement)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{hostToken}}" }],
+            "url": "{{baseUrl}}/host/bookings/REPLACE_BOOKING_ID/check-out"
+          }
+        },
+        {
+          "name": "Host Earnings & Ledger",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{hostToken}}" }],
+            "url": "{{baseUrl}}/host/earnings"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin (Read-Only Option 1)",
+      "item": [
+        {
+          "name": "Payments Overview (GET Only)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/admin/payments/overview"
+          }
+        },
+        {
+          "name": "Payments List (GET Only)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/admin/payments"
+          }
+        },
+        {
+          "name": "Payment Details (GET Only)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/admin/payments/REPLACE_PAYMENT_ID"
+          }
+        }
+      ]
+    }
+  ]
+}
+

@@ -1,0 +1,2897 @@
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  clearAuthTokens,
+  getStoredAccessToken,
+  roamverlyApi,
+  saveAuthTokens,
+} from '../services/api';
+import {
+  connectRoamverlySocket,
+  disconnectRoamverlySocket,
+  joinConversationRoom,
+} from '../services/socket';
+import {
+  AccessMethod,
+  ApartmentListing,
+  BookingRecord,
+  ConversationThread,
+  HostProfile,
+  KycVerificationInfo,
+  NotificationItem,
+  PaymentTransaction,
+  QuickReplyTemplate,
+  ReviewCategoryRatings,
+  ReviewItem,
+  SavedCollection,
+  UserAccount,
+  UserRole,
+} from '../types/models';
+import {
+  DEMO_ACCOUNTS,
+  INITIAL_APARTMENTS,
+  INITIAL_BOOKINGS,
+  INITIAL_COLLECTIONS,
+  INITIAL_CONVERSATIONS,
+  INITIAL_NOTIFICATIONS,
+  INITIAL_PAYMENTS,
+  INITIAL_REVIEWS,
+} from '../data/seed';
+import { BrandMeta } from '../theme/tokens';
+import {
+  calculateCommissionPaise,
+  calculateNights,
+  calculateStayQuote,
+  formatInrFromPaise,
+  getEachStayDate,
+} from '../utils/format';
+import {
+  formatCheckInGuideText,
+  generateRoomAccessCode,
+  getStayScheduleInfo,
+  resolveUnitGuide,
+} from '../utils/checkIn';
+
+const INITIAL_QUICK_TEMPLATES: QuickReplyTemplate[] = [
+  {
+    id: 'tpl_welcome',
+    title: 'Welcome & Check-in Info',
+    category: 'arrival',
+    body: 'Hi! Looking forward to hosting you. Self check-in opens at 14:00 — your door code and Wi-Fi details are unlocked in your Booking Guide. Let me know your ETA!',
+  },
+  {
+    id: 'tpl_early',
+    title: 'Flexible Early Arrival',
+    category: 'arrival',
+    body: 'Good news! We can arrange complimentary luggage drop or early check-in from 12:00 PM if housekeeping finishes early. Just ping me 1 hour before arrival.',
+  },
+  {
+    id: 'tpl_checkout',
+    title: 'Checkout & Reminder',
+    category: 'checkout',
+    body: 'Hope you enjoyed your stay! Quick reminder that check-out is at 11:00 AM. Please leave keys on the counter and lock the smart latch on your way out.',
+  },
+];
+
+export interface ToastMessage {
+  id: string;
+  title: string;
+  message: string;
+  tone: 'success' | 'info' | 'warning' | 'danger';
+  deepLink?: string;
+}
+
+interface HostOnboardingConfig {
+  businessName: string;
+  address: string;
+  payoutBankLabel: string;
+  panNumber?: string;
+  aadhaarLast4?: string;
+  propertyDocName?: string;
+  gstin?: string;
+  ifscCode?: string;
+  accountNumberMasked?: string;
+}
+
+interface CreateBookingInput {
+  apartmentId: string;
+  unitId?: string;
+  checkInDate: string;
+  checkOutDate: string;
+  adults: number;
+  children: number;
+  specialRequests?: string;
+  promoCode?: string;
+}
+
+interface AppStateContextValue {
+  appMode: 'demo' | 'live';
+  setAppMode: (mode: 'demo' | 'live') => void;
+  syncLiveData: (roleOverride?: UserRole) => Promise<void>;
+  requestOtpLive: (email: string) => Promise<{ devOtpHint?: string }>;
+  verifyOtpLive: (email: string, code: string, name?: string, city?: string) => Promise<void>;
+  loginAdminLive: (email: string, password: string) => Promise<void>;
+  currentUser: UserAccount | null;
+  activeRole: UserRole;
+  apartments: ApartmentListing[];
+  bookings: BookingRecord[];
+  payments: PaymentTransaction[];
+  reviews: ReviewItem[];
+  conversations: ConversationThread[];
+  notifications: NotificationItem[];
+  collections: SavedCollection[];
+  savedIds: string[];
+  quickTemplates: QuickReplyTemplate[];
+  zeroCommissionDemo: boolean;
+  setZeroCommissionDemo: (val: boolean) => void;
+  hasSeenOnboarding: boolean;
+  completeOnboarding: () => void;
+  replayOnboarding: () => void;
+  activeToast: ToastMessage | null;
+  showToast: (
+    title: string,
+    message: string,
+    tone?: ToastMessage['tone'],
+    deepLink?: string
+  ) => void;
+  dismissToast: () => void;
+  scheduleBackgroundTestNotification: (recipientRole?: 'guest' | 'host') => void;
+
+  // Auth & Role
+  loginAsDemoRole: (role: UserRole) => void;
+  loginWithEmailOtp: (
+    email: string,
+    name?: string,
+    city?: string,
+    hostConfig?: HostOnboardingConfig,
+    extra?: { phone?: string; kycVerification?: KycVerificationInfo }
+  ) => void;
+  logout: () => void;
+  resetDemoData: () => void;
+  switchRole: (role: 'guest' | 'host') => void;
+  becomeHost: (
+    businessName: string,
+    address: string,
+    payoutBankLabel: string,
+    kyc?: Omit<HostOnboardingConfig, 'businessName' | 'address' | 'payoutBankLabel'>
+  ) => void;
+  updateProfile: (patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'marketingOptIn' | 'pushOptIn'>>) => void;
+  updateHostProfile: (patch: Partial<Pick<HostProfile, 'businessName' | 'bio' | 'address' | 'payoutBankLabel'>>) => void;
+
+  // Guest interactions
+  toggleSaved: (apartmentId: string) => void;
+  addToCollection: (collectionId: string, apartmentId: string) => void;
+  removeFromCollection: (collectionId: string, apartmentId: string) => void;
+  createCollection: (name: string) => void;
+  createBooking: (input: CreateBookingInput) => BookingRecord;
+  simulateRazorpayPayment: (
+    bookingId: string,
+    method: 'UPI' | 'Card' | 'NetBanking',
+    outcome: 'captured' | 'pending' | 'failed'
+  ) => void;
+  requestGuestBookingChange: (bookingId: string, newCheckIn: string, newCheckOut: string, adults: number) => void;
+  getCancelRefundPreviewPaise: (bookingId: string) => number;
+  cancelGuestBooking: (bookingId: string) => void;
+  submitGuestReview: (
+    bookingId: string,
+    rating: number,
+    comment: string,
+    categories?: ReviewCategoryRatings
+  ) => void;
+  editGuestReview: (
+    reviewId: string,
+    rating: number,
+    comment: string,
+    categories?: ReviewCategoryRatings
+  ) => void;
+  deleteGuestReview: (reviewId: string) => void;
+
+  // Host interactions
+  toggleListingStatus: (apartmentId: string) => { ok: boolean; reason?: string };
+  saveListing: (listing: Partial<ApartmentListing> & { id?: string }) => ApartmentListing;
+  duplicateListing: (apartmentId: string) => ApartmentListing | null;
+  deleteListing: (apartmentId: string) => void;
+  toggleUnitStatus: (apartmentId: string, unitId: string) => void;
+  addUnitToApartment: (apartmentId: string, unitCode: string, floor: string) => void;
+  updateUnitDetails: (
+    apartmentId: string,
+    unitId: string,
+    patch: {
+      unitCode?: string;
+      floor?: string;
+      unitLabel?: string;
+      status?: 'active' | 'maintenance';
+      nightlyRatePaise?: number | null;
+      checkInGuide?: {
+        accessMethod?: AccessMethod;
+        accessCode?: string;
+        wifiName?: string;
+        wifiPassword?: string;
+        arrivalNotes?: string;
+      };
+    }
+  ) => void;
+  toggleCalendarDayBlock: (apartmentId: string, date: string) => void;
+  updateCalendarDay: (
+    apartmentId: string,
+    date: string,
+    patch: { status: 'available' | 'blocked'; customNightlyPaise?: number; note?: string; unitId?: string }
+  ) => void;
+  updateApartmentRates: (
+    apartmentId: string,
+    nightlyPaise: number,
+    weekendPaise: number,
+    cleaningPaise: number,
+    minNights: number,
+    extra?: {
+      securityDepositPaise?: number;
+      longStayDiscountPct?: number;
+      maxNights?: number;
+      instantBook?: boolean;
+      checkInTime?: string;
+      checkOutTime?: string;
+      autoCheckInOut?: boolean;
+    }
+  ) => void;
+  respondToBookingRequest: (bookingId: string, decision: 'accept' | 'decline') => void;
+  assignUnitToBooking: (bookingId: string, unitId: string) => void;
+  updateBookingRoomKey: (
+    bookingId: string,
+    patch: { roomAccessCode?: string; keyShareStatus?: 'locked' | 'unlocked'; regenerate?: boolean }
+  ) => void;
+  shareRoomKeyWithGuest: (bookingId: string) => void;
+  toggleBookingAutoLifecycle: (bookingId: string) => void;
+  updateHostBookingDetails: (
+    bookingId: string,
+    patch: {
+      guestName?: string;
+      guestPhone?: string;
+      guestEmail?: string;
+      checkInDate?: string;
+      checkOutDate?: string;
+      adults?: number;
+      children?: number;
+      specialRequests?: string;
+      hostNotes?: string;
+      grossAmountPaise?: number;
+    }
+  ) => void;
+  verifyCheckIn: (
+    bookingId: string,
+    source?: 'host_manual' | 'guest_self' | 'auto_schedule'
+  ) => void;
+  verifyCheckOut: (
+    bookingId: string,
+    source?: 'host_manual' | 'guest_self' | 'auto_schedule'
+  ) => void;
+  markNoShow: (bookingId: string) => void;
+  createOfflineWalkInBooking: (input: {
+    apartmentId: string;
+    unitId?: string;
+    guestName: string;
+    guestPhone: string;
+    guestEmail?: string;
+    checkInDate: string;
+    checkOutDate: string;
+    adults?: number;
+    grossAmountPaise: number;
+    hostNotes?: string;
+    method?: 'UPI' | 'Card' | 'Offline';
+  }) => BookingRecord;
+  advanceDemoSettlementClock8h: (bookingId: string) => void;
+  replyToReview: (reviewId: string, reply: string) => void;
+  reportReview: (reviewId: string, reason?: string) => void;
+  moderateReviewByAdmin: (
+    reviewId: string,
+    patch: {
+      hiddenByAdmin?: boolean;
+      reported?: boolean;
+      adminNote?: string;
+      rating?: number;
+      comment?: string;
+      categories?: ReviewCategoryRatings;
+    }
+  ) => void;
+
+  // Shared messaging, templates & reminders
+  addQuickReplyTemplate: (title: string, body: string, category?: QuickReplyTemplate['category']) => void;
+  updateQuickReplyTemplate: (id: string, title: string, body: string) => void;
+  deleteQuickReplyTemplate: (id: string) => void;
+  sendHostReachOut: (bookingId: string, title: string, message: string, alsoMessageChat?: boolean) => void;
+  triggerDemoReminder: (
+    recipientRole: 'guest' | 'host',
+    preset: 'checkin' | 'checkout' | 'payout_8h' | 'request'
+  ) => void;
+  sendMessage: (
+    conversationId: string,
+    text: string,
+    attachmentLabel?: string,
+    explicitRole?: 'guest' | 'host'
+  ) => void;
+  startConversationWithHost: (apartmentId: string) => string;
+  startConversationForBooking: (bookingId: string) => string;
+  markConversationRead: (conversationId: string, explicitRole?: 'guest' | 'host') => void;
+  markNotificationRead: (notificationId: string) => void;
+  markAllNotificationsRead: (role: 'guest' | 'host') => void;
+}
+
+const AppStateContext = createContext<AppStateContextValue | null>(null);
+
+export function AppStateProvider({ children }: { children: React.ReactNode }) {
+  const [appMode, setAppMode] = useState<'demo' | 'live'>(
+    process.env.EXPO_PUBLIC_APP_MODE === 'live' ? 'live' : 'demo'
+  );
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [activeRole, setActiveRole] = useState<UserRole>('guest');
+  const [apartments, setApartments] = useState<ApartmentListing[]>(INITIAL_APARTMENTS);
+  const [bookings, setBookings] = useState<BookingRecord[]>(INITIAL_BOOKINGS);
+  const [payments, setPayments] = useState<PaymentTransaction[]>(INITIAL_PAYMENTS);
+  const [reviews, setReviews] = useState<ReviewItem[]>(INITIAL_REVIEWS);
+  const [conversations, setConversations] = useState<ConversationThread[]>(INITIAL_CONVERSATIONS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [collections, setCollections] = useState<SavedCollection[]>(INITIAL_COLLECTIONS);
+  const [savedIds, setSavedIds] = useState<string[]>(['apt_01', 'apt_03', 'apt_06']);
+  const [quickTemplates, setQuickTemplates] = useState<QuickReplyTemplate[]>(INITIAL_QUICK_TEMPLATES);
+  const [zeroCommissionDemo, setZeroCommissionDemo] = useState<boolean>(false);
+  const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean>(false);
+  const [activeToast, setActiveToast] = useState<ToastMessage | null>(null);
+
+  const showToast = (
+    title: string,
+    message: string,
+    tone: ToastMessage['tone'] = 'success',
+    deepLink?: string
+  ) => {
+    setActiveToast({
+      id: `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      message,
+      tone,
+      deepLink,
+    });
+  };
+
+  const dismissToast = () => setActiveToast(null);
+
+  const completeOnboarding = () => setHasSeenOnboarding(true);
+  const replayOnboarding = () => setHasSeenOnboarding(false);
+
+  const scheduleBackgroundTestNotification = (recipientRole?: 'guest' | 'host') => {
+    const role: 'guest' | 'host' = recipientRole || (activeRole === 'host' ? 'host' : 'guest');
+    showToast(
+      'Background Push Scheduled',
+      'Simulating mobile OS background notification in 2.5 seconds...',
+      'info'
+    );
+    setTimeout(() => {
+      const sample = bookings[0];
+      const title =
+        role === 'host'
+          ? `Host Push • ${sample?.reference || 'RV-2026'}`
+          : `Guest Push • ${sample?.apartmentTitle || 'Roamverly Stay'}`;
+      const body =
+        role === 'host'
+          ? `Reminder: ${sample?.guestName || 'Guest'} check-in / 8h Admin Escrow status update ready.`
+          : `Reminder: Your check-in guide & door code are ready. Payment protected in Admin Escrow.`;
+      const deepLink =
+        role === 'host'
+          ? sample
+            ? `/(host)/booking/${sample.id}`
+            : '/(host)/notifications'
+          : sample
+          ? `/(guest)/booking/${sample.id}`
+          : '/(guest)/notifications';
+
+      setNotifications((prev) => [
+        {
+          id: `notif_bg_${Date.now()}`,
+          recipientRole: role,
+          category: 'reminder',
+          title,
+          body,
+          createdAt: 'Just now (Background Push)',
+          read: false,
+          deepLink,
+        },
+        ...prev,
+      ]);
+
+      showToast(title, body, 'warning', deepLink);
+
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        window.Notification.permission === 'granted'
+      ) {
+        try {
+          new window.Notification(title, { body });
+        } catch {
+          // Ignore browser Notification restrictions
+        }
+      }
+    }, 2500);
+  };
+
+  const syncLiveData = async (roleOverride?: UserRole) => {
+    const role = roleOverride || activeRole;
+    try {
+      const aptRes = await roamverlyApi.getApartments();
+      const apiApartments = aptRes.data?.items || [];
+      if (apiApartments.length > 0) {
+        setApartments(
+          apiApartments.map((a: Record<string, any>) => ({
+            id: String(a._id),
+            hostId: String(a.hostProfileId || 'host_01'),
+            hostName: 'Verified Roamverly Host',
+            hostInitials: 'RH',
+            hostRating: 4.9,
+            title: a.title,
+            subtitle: a.subtitle || '',
+            category: a.category,
+            city: a.city,
+            neighborhood: a.neighborhood,
+            address: a.address,
+            mapCoords: {
+              xPercent: 40,
+              yPercent: 50,
+              lat: a.location?.lat || 12.9716,
+              lng: a.location?.lng || 77.5946,
+            },
+            buildingName: a.buildingName || 'Roamverly Suites',
+            unitCategoryLabel: a.unitCategoryLabel || 'Apartment',
+            nightlyRatePaise: a.nightlyRatePaise,
+            weekendRatePaise: a.weekendRatePaise,
+            cleaningFeePaise: a.cleaningFeePaise || 0,
+            securityDepositPaise: a.securityDepositPaise || 0,
+            longStayDiscountPct: a.longStayDiscountPct || 0,
+            minNights: a.minNights || 1,
+            maxNights: a.maxNights || 30,
+            advanceNoticeDays: a.advanceNoticeDays || 0,
+            instantBook: Boolean(a.instantBook),
+            maxGuests: a.maxGuests || 2,
+            bedrooms: a.bedrooms || 1,
+            bathrooms: a.bathrooms || 1,
+            rooms: a.rooms || 2,
+            rating: a.rating || 5.0,
+            reviewCount: a.reviewCount || 0,
+            cancellationPolicy: a.cancellationPolicy || 'Flexible',
+            checkInTime: a.checkInTime || '14:00',
+            checkOutTime: a.checkOutTime || '11:00',
+            description: a.description || '',
+            amenities: a.amenities || [],
+            houseRules: a.houseRules || [],
+            checkInGuide: a.checkInGuide || {
+              accessCode: '1234#',
+              wifiName: 'Roamverly_WiFi',
+              wifiPassword: 'Welcome2026',
+              arrivalNotes: 'Check-in details provided.',
+            },
+            galleryImages: a.galleryImages || [],
+            featured: Boolean(a.featured),
+            offerBadge: a.offerBadge,
+            status: a.status || 'published',
+            units: (a.units || []).map((u: Record<string, any>) => ({
+              id: String(u._id),
+              apartmentId: String(a._id),
+              unitCode: u.unitCode,
+              floor: u.floor || '1st Floor',
+              status: u.status || 'active',
+            })),
+            calendarOverrides: {},
+          }))
+        );
+      }
+
+      if (role === 'admin') {
+        const payRes = await roamverlyApi.getAdminPaymentsList();
+        const items = payRes.data?.items || [];
+        setPayments(
+          items.map((p: Record<string, any>) => ({
+            id: String(p._id),
+            bookingId: String(p.bookingId),
+            bookingReference: p.bookingReference,
+            guestId: String(p.guestUserId?._id || p.guestUserId),
+            guestName: p.guestUserId?.name || 'Guest',
+            hostId: String(p.hostUserId?._id || p.hostUserId),
+            hostName: p.hostUserId?.name || 'Host',
+            method: p.method || 'UPI',
+            status: p.status,
+            grossAmountPaise: p.grossAmountPaise,
+            commissionPaise: p.commissionPaise,
+            gatewayFeePaise: p.gatewayFeePaise || 0,
+            hostPayablePaise: p.hostPayablePaise,
+            refundAmountPaise: p.refundAmountPaise || 0,
+            refundStatus: p.refundStatus || 'none',
+            settlementStatus: p.settlementStatus || 'held',
+            releaseEligibilityLabel:
+              p.settlementStatus === 'settled' ? 'Settled' : 'Held • Checkout + 8h',
+            providerOrderId: p.providerOrderId,
+            providerPaymentId: p.providerPaymentId || '',
+            providerTransferId: p.providerTransferId,
+            providerRefundId: p.providerRefundId,
+            createdAt: p.createdAt,
+            isDemo: Boolean(p.isDemo),
+          }))
+        );
+      }
+    } catch {
+      // Keep local view state if offline/unreachable
+    }
+  };
+
+  useEffect(() => {
+    if (appMode !== 'live' || !currentUser) {
+      disconnectRoamverlySocket();
+      return;
+    }
+
+    let mounted = true;
+    (async () => {
+      const token = await getStoredAccessToken();
+      if (!token || !mounted) return;
+      const sock = connectRoamverlySocket(token);
+      conversations.forEach((c) => joinConversationRoom(c.id));
+      sock.on('chat:message', (incoming: Record<string, any>) => {
+        const convId = String(incoming.conversationId || '');
+        if (!convId) return;
+        setConversations((prev) =>
+          prev.map((c) => {
+            if (c.id !== convId) return c;
+            if (c.messages.some((m) => m.id === String(incoming._id))) return c;
+            return {
+              ...c,
+              lastMessageAt: incoming.createdAt || new Date().toISOString(),
+              messages: [
+                ...c.messages,
+                {
+                  id: String(incoming._id || Date.now()),
+                  conversationId: convId,
+                  senderRole: incoming.senderRole || 'host',
+                  senderName: incoming.senderRole === 'host' ? c.hostName : c.guestName,
+                  text: incoming.text || '',
+                  attachmentLabel: incoming.attachmentUrl,
+                  createdAt: incoming.createdAt || new Date().toISOString(),
+                  read: true,
+                },
+              ],
+            };
+          })
+        );
+      });
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, [appMode, currentUser]);
+
+  const requestOtpLive = async (email: string) => {
+    const { data } = await roamverlyApi.requestEmailOtp(email);
+    return { devOtpHint: data?.devOtpHint };
+  };
+
+  const verifyOtpLive = async (email: string, code: string, name?: string, city?: string) => {
+    const { data } = await roamverlyApi.verifyEmailOtp({ email, code, name, city });
+    await saveAuthTokens(data.accessToken, data.refreshToken);
+    const u = data.user;
+    const initials = String(u.name || 'RV')
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((s: string) => s[0].toUpperCase())
+      .join('');
+    setCurrentUser({
+      id: String(u.id),
+      name: u.name,
+      email: u.email,
+      phone: u.phone || '+91 98000 12345',
+      city: u.city || 'Bengaluru',
+      avatarColor: '#14213D',
+      initials,
+      roles: u.roles || ['guest'],
+      isDemo: false,
+      marketingOptIn: true,
+      pushOptIn: true,
+    });
+    const nextRole: UserRole = u.roles?.includes('host') ? 'host' : 'guest';
+    setActiveRole(nextRole);
+    await syncLiveData(nextRole);
+  };
+
+  const loginAdminLive = async (email: string, password: string) => {
+    const { data } = await roamverlyApi.adminLogin(email, password);
+    await saveAuthTokens(data.accessToken, data.refreshToken);
+    const u = data.user;
+    setCurrentUser({
+      id: String(u.id),
+      name: u.name,
+      email: u.email,
+      phone: '',
+      city: 'Bengaluru',
+      avatarColor: '#182230',
+      initials: 'FV',
+      roles: ['admin'],
+      isDemo: false,
+      marketingOptIn: false,
+      pushOptIn: false,
+    });
+    setActiveRole('admin');
+    await syncLiveData('admin');
+  };
+
+  const loginAsDemoRole = (role: UserRole) => {
+    const template = DEMO_ACCOUNTS[role];
+    setCurrentUser({ ...template });
+    setActiveRole(role);
+    setHasSeenOnboarding(true);
+    showToast(
+      `Signed in as ${template.name}`,
+      `Active Demo Role: ${role.toUpperCase()}`,
+      'success'
+    );
+  };
+
+  const loginWithEmailOtp = (
+    email: string,
+    name?: string,
+    city?: string,
+    hostConfig?: HostOnboardingConfig,
+    extra?: { phone?: string; kycVerification?: KycVerificationInfo }
+  ) => {
+    const cleanName = name?.trim() || email.split('@')[0].replace(/[._]/g, ' ');
+    const initials = cleanName
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((s) => s[0].toUpperCase())
+      .join('') || 'RV';
+
+    setCurrentUser({
+      id: `usr_${Date.now()}`,
+      name: cleanName,
+      email: email.trim().toLowerCase(),
+      phone: extra?.phone?.trim() || '+91 98000 12345',
+      city: city?.trim() || 'Bengaluru',
+      avatarColor: '#14213D',
+      initials,
+      roles: hostConfig ? ['guest', 'host'] : ['guest'],
+      isDemo: true,
+      marketingOptIn: true,
+      pushOptIn: true,
+      kycVerification: extra?.kycVerification || {
+        idType: 'Aadhaar',
+        idNumberMasked: 'XXXX-XXXX-4829',
+        documentFileName: 'Aadhaar_KYC_Demo.pdf',
+        selfieVerified: true,
+        status: 'verified',
+        verifiedAt: new Date().toISOString(),
+      },
+      hostProfile: hostConfig
+        ? {
+            id: 'host_01',
+            businessName: hostConfig.businessName.trim() || `${cleanName} Residences`,
+            bio: 'Roamverly Host offering verified apartments with clear house rules and reliable check-in.',
+            address: hostConfig.address.trim() || `${city?.trim() || 'Bengaluru'}, India`,
+            verificationStatus: 'verified',
+            payoutBankLabel:
+              hostConfig.payoutBankLabel.trim() || 'ICICI Bank •••• 1044 (Demo Route)',
+            routeAccountId: 'acc_route_demo_new',
+            payoutReady: true,
+            panNumber: hostConfig.panNumber,
+            aadhaarLast4: hostConfig.aadhaarLast4,
+            propertyDocName: hostConfig.propertyDocName,
+            gstin: hostConfig.gstin,
+            ifscCode: hostConfig.ifscCode,
+            accountNumberMasked: hostConfig.accountNumberMasked,
+            rating: 4.9,
+            reviewCount: 0,
+            responseRate: 100,
+            joinedYear: 2026,
+          }
+        : undefined,
+    });
+    setHasSeenOnboarding(true);
+    setActiveRole(hostConfig ? 'host' : 'guest');
+    showToast(
+      hostConfig ? 'Host Account Verified & Ready' : 'Guest Account Verified',
+      hostConfig
+        ? `Welcome ${cleanName}! KYC & payout account linked.`
+        : `Welcome ${cleanName}! Ready to explore verified stays.`,
+      'success'
+    );
+  };
+
+  const logout = () => {
+    if (appMode === 'live') {
+      void roamverlyApi.logoutSession().catch(() => undefined);
+      void clearAuthTokens();
+      disconnectRoamverlySocket();
+    }
+    setCurrentUser(null);
+    setActiveRole('guest');
+  };
+
+  const resetDemoData = () => {
+    setApartments(INITIAL_APARTMENTS);
+    setBookings(INITIAL_BOOKINGS);
+    setPayments(INITIAL_PAYMENTS);
+    setReviews(INITIAL_REVIEWS);
+    setConversations(INITIAL_CONVERSATIONS);
+    setNotifications(INITIAL_NOTIFICATIONS);
+    setCollections(INITIAL_COLLECTIONS);
+    setSavedIds(['apt_01', 'apt_03', 'apt_06']);
+    setQuickTemplates(INITIAL_QUICK_TEMPLATES);
+    setZeroCommissionDemo(false);
+  };
+
+  const switchRole = (role: 'guest' | 'host') => {
+    if (!currentUser) return;
+    if (role === 'host' && !currentUser.roles.includes('host')) return;
+    setActiveRole(role);
+  };
+
+  const becomeHost = (
+    businessName: string,
+    address: string,
+    payoutBankLabel: string,
+    kyc?: Omit<HostOnboardingConfig, 'businessName' | 'address' | 'payoutBankLabel'>
+  ) => {
+    setCurrentUser((prev) => {
+      if (!prev) return prev;
+      const hostId = prev.hostProfile?.id || 'host_01';
+      return {
+        ...prev,
+        roles: Array.from(new Set([...prev.roles, 'host'])),
+        hostProfile: {
+          id: hostId,
+          businessName: businessName.trim() || `${prev.name} Residences`,
+          bio: 'Roamverly Host offering verified apartments with clear house rules and reliable check-in.',
+          address: address.trim(),
+          verificationStatus: 'verified',
+          payoutBankLabel: payoutBankLabel.trim() || 'HDFC Bank •••• 4821 (Demo Route)',
+          routeAccountId: 'acc_route_demo_new',
+          payoutReady: true,
+          panNumber: kyc?.panNumber,
+          aadhaarLast4: kyc?.aadhaarLast4,
+          propertyDocName: kyc?.propertyDocName,
+          gstin: kyc?.gstin,
+          ifscCode: kyc?.ifscCode,
+          accountNumberMasked: kyc?.accountNumberMasked,
+          rating: 4.9,
+          reviewCount: 0,
+          responseRate: 100,
+          joinedYear: 2026,
+        },
+      };
+    });
+    setActiveRole('host');
+    showToast(
+      'Host Onboarding Verified',
+      'Your KYC, property docs & payout bank are now active.',
+      'success',
+      '/(host)/dashboard'
+    );
+  };
+
+  const updateProfile = (
+    patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'marketingOptIn' | 'pushOptIn'>>
+  ) => {
+    setCurrentUser((prev) => (prev ? { ...prev, ...patch } : prev));
+    if (appMode === 'live') {
+      void roamverlyApi.updateMe(patch).catch(() => undefined);
+    }
+    showToast('Profile Updated', 'Your personal preferences have been saved.', 'success');
+  };
+
+  const updateHostProfile = (
+    patch: Partial<Pick<HostProfile, 'businessName' | 'bio' | 'address' | 'payoutBankLabel'>>
+  ) => {
+    setCurrentUser((prev) => {
+      if (!prev || !prev.hostProfile) return prev;
+      return {
+        ...prev,
+        hostProfile: {
+          ...prev.hostProfile,
+          ...patch,
+        },
+      };
+    });
+    showToast('Host Profile Updated', 'Business & payout settings saved.', 'success');
+  };
+
+  const toggleSaved = (apartmentId: string) => {
+    setSavedIds((prev) => {
+      const removing = prev.includes(apartmentId);
+      if (removing) {
+        setCollections((cols) =>
+          cols.map((c) => ({
+            ...c,
+            apartmentIds: c.apartmentIds.filter((id) => id !== apartmentId),
+          }))
+        );
+        return prev.filter((id) => id !== apartmentId);
+      }
+      return [...prev, apartmentId];
+    });
+    if (appMode === 'live') {
+      void roamverlyApi.toggleWishlist(apartmentId).catch(() => undefined);
+    }
+  };
+
+  const addToCollection = (collectionId: string, apartmentId: string) => {
+    setCollections((prev) =>
+      prev.map((c) =>
+        c.id === collectionId
+          ? {
+              ...c,
+              apartmentIds: c.apartmentIds.includes(apartmentId)
+                ? c.apartmentIds
+                : [...c.apartmentIds, apartmentId],
+            }
+          : c
+      )
+    );
+    setSavedIds((prev) => (prev.includes(apartmentId) ? prev : [...prev, apartmentId]));
+  };
+
+  const removeFromCollection = (collectionId: string, apartmentId: string) => {
+    setCollections((prev) =>
+      prev.map((c) =>
+        c.id === collectionId
+          ? { ...c, apartmentIds: c.apartmentIds.filter((id) => id !== apartmentId) }
+          : c
+      )
+    );
+  };
+
+  const createCollection = (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setCollections((prev) => [
+      ...prev,
+      { id: `col_${Date.now()}`, name: trimmed, apartmentIds: [] },
+    ]);
+  };
+
+  const createBooking = (input: CreateBookingInput): BookingRecord => {
+    const apt = apartments.find((a) => a.id === input.apartmentId) || apartments[0];
+    const chosenUnit =
+      (input.unitId ? apt.units.find((u) => u.id === input.unitId) : undefined) ||
+      apt.units.find((u) => u.status === 'active') ||
+      apt.units[0];
+    const quote = calculateStayQuote(
+      apt,
+      input.checkInDate,
+      input.checkOutDate,
+      input.promoCode,
+      chosenUnit?.id
+    );
+    const { nights, nightlySubtotalPaise, cleaningFeePaise, discountPaise, totalPaise: grossAmountPaise } = quote;
+    const promo = input.promoCode?.trim().toUpperCase();
+    const configuredCommission = zeroCommissionDemo ? 0 : BrandMeta.commissionFixedPaise;
+    const commissionPaise = calculateCommissionPaise(grossAmountPaise, configuredCommission);
+    const gatewayFeePaise = Math.round(grossAmountPaise * 0.02);
+    const hostPayablePaise = Math.max(0, grossAmountPaise - commissionPaise);
+
+    const newBooking: BookingRecord = {
+      id: `bkg_${Date.now()}`,
+      reference: `RV-2026-${Math.floor(2000 + Math.random() * 7999)}`,
+      apartmentId: apt.id,
+      apartmentTitle: apt.title,
+      apartmentCity: apt.city,
+      apartmentImage: apt.galleryImages[0],
+      unitId: chosenUnit?.id,
+      unitCode: chosenUnit?.unitCode,
+      guestId: currentUser?.id || 'usr_guest_01',
+      guestName: currentUser?.name || 'Demo Guest',
+      guestEmail: currentUser?.email || 'guest.demo@roamverly.example',
+      guestPhone: currentUser?.phone || '+91 98450 11223',
+      hostId: apt.hostId,
+      hostName: apt.hostName,
+      checkInDate: input.checkInDate,
+      checkOutDate: input.checkOutDate,
+      nights,
+      adults: input.adults,
+      children: input.children,
+      specialRequests: input.specialRequests,
+      promoCode: promo || undefined,
+      bookingMode: apt.instantBook ? 'instant' : 'request',
+      autoCheckInOut: apt.autoCheckInOut ?? true,
+      status: apt.instantBook ? 'awaiting_payment' : 'awaiting_host_approval',
+      paymentStatus: 'created',
+      refundStatus: 'none',
+      settlementStatus: 'held',
+      grossAmountPaise,
+      nightlySubtotalPaise,
+      cleaningFeePaise,
+      discountPaise,
+      guestServiceFeePaise: 0,
+      commissionPaise,
+      gatewayFeePaise,
+      hostPayablePaise,
+      refundAmountPaise: 0,
+      cancellationPolicySnapshot: apt.cancellationPolicy,
+      holdReason: apt.instantBook
+        ? '15-min inventory hold pending payment'
+        : 'Inventory held awaiting host confirmation',
+      createdAt: new Date().toISOString(),
+      reviewed: false,
+    };
+
+    setBookings((prev) => [newBooking, ...prev]);
+
+    setNotifications((prev) => [
+      {
+        id: `notif_${Date.now()}`,
+        recipientRole: 'host',
+        category: 'booking',
+        title: apt.instantBook
+          ? `New Instant Booking Hold • ${newBooking.reference}`
+          : `New Request to Book • ${newBooking.reference}`,
+        body: `${newBooking.guestName} selected ${apt.title} (${nights} nights).`,
+        createdAt: 'Just now',
+        read: false,
+        deepLink: `/(host)/booking/${newBooking.id}`,
+      },
+      ...prev,
+    ]);
+
+    showToast(
+      apt.instantBook ? `Hold Created • ${newBooking.reference}` : `Request Sent • ${newBooking.reference}`,
+      `${apt.title} (${nights} nights) • Total ${formatInrFromPaise(grossAmountPaise)}`,
+      'info'
+    );
+
+    return newBooking;
+  };
+
+  const simulateRazorpayPayment = (
+    bookingId: string,
+    method: 'UPI' | 'Card' | 'NetBanking',
+    outcome: 'captured' | 'pending' | 'failed'
+  ) => {
+    const target = bookings.find((b) => b.id === bookingId);
+    if (!target) return;
+    const apt = apartments.find((a) => a.id === target.apartmentId);
+    const unitGuide = apt ? resolveUnitGuide(apt, target.unitId) : null;
+    const nowIso = new Date().toISOString();
+
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              paymentStatus: outcome,
+              status: outcome === 'captured' ? 'confirmed' : b.status,
+              escrowHolder: outcome === 'captured' ? 'admin_account' : b.escrowHolder,
+              roomAccessCode:
+                outcome === 'captured'
+                  ? b.roomAccessCode ||
+                    unitGuide?.accessCode ||
+                    generateRoomAccessCode(apt?.checkInGuide.accessCode)
+                  : b.roomAccessCode,
+              keyShareStatus:
+                outcome === 'captured' ? b.keyShareStatus || 'unlocked' : b.keyShareStatus,
+              keySharedAt: outcome === 'captured' ? b.keySharedAt || nowIso : b.keySharedAt,
+              holdReason:
+                outcome === 'captured'
+                  ? 'Held in Admin Escrow Account • Releases to Host (Net - Commission) 8h post check-out'
+                  : outcome === 'pending'
+                  ? 'Awaiting gateway webhook confirmation'
+                  : 'Payment failed — retry required',
+            }
+          : b
+      )
+    );
+
+    const tx: PaymentTransaction = {
+      id: `pay_${Date.now()}`,
+      bookingId: target.id,
+      bookingReference: target.reference,
+      guestId: target.guestId,
+      guestName: target.guestName,
+      hostId: target.hostId,
+      hostName: target.hostName,
+      method,
+      status: outcome,
+      grossAmountPaise: target.grossAmountPaise,
+      commissionPaise: target.commissionPaise,
+      gatewayFeePaise: target.gatewayFeePaise,
+      hostPayablePaise: target.hostPayablePaise,
+      refundAmountPaise: 0,
+      refundStatus: 'none',
+      settlementStatus: 'held',
+      releaseEligibilityLabel:
+        outcome === 'captured'
+          ? 'Held in Admin Escrow • Releases Checkout + 8h'
+          : outcome === 'pending'
+          ? 'Pending Provider Webhook'
+          : 'Failed Attempt',
+      escrowAccountLabel:
+        outcome === 'captured'
+          ? 'Roamverly Admin Escrow Account (Held)'
+          : undefined,
+      providerOrderId: `order_demo_${target.reference}`,
+      providerPaymentId: `pay_demo_${method}_${Math.floor(1000 + Math.random() * 8999)}`,
+      createdAt: new Date().toISOString(),
+      isDemo: true,
+    };
+
+    setPayments((prev) => [tx, ...prev]);
+
+    if (outcome === 'captured') {
+      const bookedDates = getEachStayDate(target.checkInDate, target.checkOutDate);
+      if (bookedDates.length > 0) {
+        setApartments((prev) =>
+          prev.map((a) => {
+            if (a.id !== target.apartmentId) return a;
+            if (target.unitId && a.units.length > 0) {
+              const updatedUnits = a.units.map((u) => {
+                if (u.id !== target.unitId) return u;
+                const uOverrides = { ...(u.calendarOverrides || {}) };
+                for (const d of bookedDates) {
+                  uOverrides[d] = { date: d, status: 'booked', note: target.reference };
+                }
+                return { ...u, calendarOverrides: uOverrides };
+              });
+              const nextPropOverrides = { ...a.calendarOverrides };
+              for (const d of bookedDates) {
+                const allUnitsBusy = updatedUnits
+                  .filter((u) => u.status === 'active')
+                  .every((u) => {
+                    const ov = u.calendarOverrides?.[d];
+                    return ov && (ov.status === 'booked' || ov.status === 'blocked');
+                  });
+                if (allUnitsBusy) {
+                  nextPropOverrides[d] = { date: d, status: 'booked', note: target.reference };
+                }
+              }
+              return { ...a, units: updatedUnits, calendarOverrides: nextPropOverrides };
+            }
+            const nextOverrides = { ...a.calendarOverrides };
+            for (const d of bookedDates) {
+              nextOverrides[d] = { date: d, status: 'booked', note: target.reference };
+            }
+            return { ...a, calendarOverrides: nextOverrides };
+          })
+        );
+      }
+      const ts = Date.now();
+      setNotifications((prev) => [
+        {
+          id: `notif_${ts}_g`,
+          recipientRole: 'guest',
+          category: 'payment',
+          title: `Booking Confirmed • ${target.reference}`,
+          body: `${formatInrFromPaise(target.grossAmountPaise)} held safely in Roamverly Admin Escrow. Check-in guide unlocked.`,
+          createdAt: 'Just now',
+          read: false,
+          deepLink: `/(guest)/booking/${target.id}`,
+        },
+        {
+          id: `notif_${ts}_h`,
+          recipientRole: 'host',
+          category: 'payout',
+          title: `Payment Held in Admin Account • ${target.reference}`,
+          body: `${target.guestName} paid ${formatInrFromPaise(target.grossAmountPaise)}. Held in Admin Escrow; ${formatInrFromPaise(target.hostPayablePaise)} (net of ${formatInrFromPaise(target.commissionPaise)} fee) releases 8h post check-out.`,
+          createdAt: 'Just now',
+          read: false,
+          deepLink: `/(host)/earnings`,
+        },
+        ...prev,
+      ]);
+      showToast(
+        `Paid ${formatInrFromPaise(target.grossAmountPaise)} • Held in Admin Escrow`,
+        `${target.reference} confirmed! Check-in guide unlocked.`,
+        'success',
+        `/(guest)/booking/${target.id}`
+      );
+    } else if (outcome === 'pending') {
+      showToast(`Payment Pending • ${target.reference}`, 'Awaiting gateway webhook.', 'warning');
+    } else {
+      showToast(`Payment Failed • ${target.reference}`, 'Please retry payment safely.', 'danger');
+    }
+  };
+
+  const requestGuestBookingChange = (
+    bookingId: string,
+    newCheckIn: string,
+    newCheckOut: string,
+    adults: number
+  ) => {
+    const target = bookings.find((b) => b.id === bookingId);
+    const apt = apartments.find((a) => a.id === target?.apartmentId);
+    if (!target || !apt) return;
+    const quote = calculateStayQuote(apt, newCheckIn, newCheckOut, target.promoCode, target.unitId);
+    const { nights, nightlySubtotalPaise, discountPaise, totalPaise: grossAmountPaise } = quote;
+    const commissionPaise = calculateCommissionPaise(grossAmountPaise, target.commissionPaise);
+    const gatewayFeePaise = Math.round(grossAmountPaise * 0.02);
+    const hostPayablePaise = Math.max(0, grossAmountPaise - commissionPaise);
+
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              checkInDate: newCheckIn,
+              checkOutDate: newCheckOut,
+              nights,
+              adults,
+              nightlySubtotalPaise,
+              discountPaise,
+              grossAmountPaise,
+              commissionPaise,
+              gatewayFeePaise,
+              hostPayablePaise,
+            }
+          : b
+      )
+    );
+
+    if (target.paymentStatus === 'captured') {
+      setPayments((prev) =>
+        prev.map((p) =>
+          p.bookingId === bookingId && p.status === 'captured'
+            ? {
+                ...p,
+                grossAmountPaise,
+                commissionPaise,
+                gatewayFeePaise,
+                hostPayablePaise,
+              }
+            : p
+        )
+      );
+      const oldDates = getEachStayDate(target.checkInDate, target.checkOutDate);
+      const newDates = getEachStayDate(newCheckIn, newCheckOut);
+      setApartments((prev) =>
+        prev.map((a) => {
+          if (a.id !== target.apartmentId) return a;
+          const nextOverrides = { ...a.calendarOverrides };
+          for (const d of oldDates) {
+            if (nextOverrides[d]?.status === 'booked' && nextOverrides[d]?.note === target.reference) {
+              delete nextOverrides[d];
+            }
+          }
+          for (const d of newDates) {
+            nextOverrides[d] = { date: d, status: 'booked', note: target.reference };
+          }
+          return { ...a, calendarOverrides: nextOverrides };
+        })
+      );
+    }
+
+    setNotifications((prev) => [
+      {
+        id: `notif_${Date.now()}`,
+        recipientRole: 'host',
+        category: 'booking',
+        title: `Dates Updated • ${target.reference}`,
+        body: `${target.guestName} updated stay to ${newCheckIn} → ${newCheckOut} (${nights} nights).`,
+        createdAt: 'Just now',
+        read: false,
+        deepLink: `/(host)/booking/${target.id}`,
+      },
+      ...prev,
+    ]);
+    showToast('Stay Dates Updated', `Updated to ${newCheckIn} → ${newCheckOut}.`, 'success');
+  };
+
+  const getCancelRefundPreviewPaise = (bookingId: string): number => {
+    const target = bookings.find((b) => b.id === bookingId);
+    if (!target || target.paymentStatus !== 'captured') return 0;
+    if (target.cancellationPolicySnapshot === 'Flexible') return target.grossAmountPaise;
+    if (target.cancellationPolicySnapshot === 'Moderate') {
+      return Math.round(target.grossAmountPaise * 0.5);
+    }
+    return 0;
+  };
+
+  const cancelGuestBooking = (bookingId: string) => {
+    const target = bookings.find((b) => b.id === bookingId);
+    if (!target) return;
+    const isPaid = target.paymentStatus === 'captured';
+    const refundPaise = getCancelRefundPreviewPaise(bookingId);
+    const nextCommissionPaise = !isPaid
+      ? 0
+      : refundPaise >= target.grossAmountPaise
+      ? 0
+      : Math.min(target.commissionPaise, Math.max(0, target.grossAmountPaise - refundPaise));
+    const nextHostPayablePaise = isPaid
+      ? Math.max(0, target.grossAmountPaise - refundPaise - nextCommissionPaise)
+      : 0;
+
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              status: 'cancelled_by_guest',
+              paymentStatus:
+                refundPaise === b.grossAmountPaise && isPaid
+                  ? 'refunded'
+                  : refundPaise > 0
+                  ? 'partially_refunded'
+                  : b.paymentStatus,
+              refundStatus: refundPaise > 0 ? 'processed' : 'none',
+              refundAmountPaise: refundPaise,
+              commissionPaise: nextCommissionPaise,
+              hostPayablePaise: nextHostPayablePaise,
+              holdReason: refundPaise > 0 ? 'Refund processed automatically (Demo)' : 'Cancelled',
+            }
+          : b
+      )
+    );
+
+    if (refundPaise > 0) {
+      setPayments((prev) =>
+        prev.map((p) =>
+          p.bookingId === bookingId && p.status === 'captured'
+            ? {
+                ...p,
+                status: refundPaise === p.grossAmountPaise ? 'refunded' : 'partially_refunded',
+                refundAmountPaise: refundPaise,
+                refundStatus: 'processed',
+                commissionPaise: nextCommissionPaise,
+                hostPayablePaise: nextHostPayablePaise,
+                providerRefundId: `rfnd_demo_${Math.floor(1000 + Math.random() * 8999)}`,
+                releaseEligibilityLabel:
+                  refundPaise === p.grossAmountPaise
+                    ? `Full Refund Processed (${target.cancellationPolicySnapshot} Policy)`
+                    : `Partial Refund Processed (${target.cancellationPolicySnapshot} Policy)`,
+              }
+            : p
+        )
+      );
+    }
+
+    setNotifications((prev) => [
+      {
+        id: `notif_${Date.now()}`,
+        recipientRole: 'host',
+        category: 'booking',
+        title: `Booking Cancelled • ${target.reference}`,
+        body: `${target.guestName} cancelled ${target.apartmentTitle}. Dates released to calendar.`,
+        createdAt: 'Just now',
+        read: false,
+        deepLink: `/(host)/booking/${target.id}`,
+      },
+      ...prev,
+    ]);
+
+    const releaseDates = getEachStayDate(target.checkInDate, target.checkOutDate);
+    if (releaseDates.length > 0) {
+      setApartments((prev) =>
+        prev.map((a) => {
+          if (a.id !== target.apartmentId) return a;
+          const nextOverrides = { ...a.calendarOverrides };
+          for (const d of releaseDates) {
+            if (nextOverrides[d]?.status === 'booked' && nextOverrides[d]?.note === target.reference) {
+              delete nextOverrides[d];
+            }
+          }
+          return { ...a, calendarOverrides: nextOverrides };
+        })
+      );
+    }
+    showToast(
+      `Booking Cancelled • ${target.reference}`,
+      refundPaise > 0
+        ? `Automatic refund ${formatInrFromPaise(refundPaise)} processed.`
+        : 'Inventory hold released.',
+      'warning'
+    );
+  };
+
+  const adjustApartmentReviewRating = (
+    apartmentId: string,
+    countDelta: number,
+    ratingDelta: number
+  ) => {
+    setApartments((prev) =>
+      prev.map((a) => {
+        if (a.id !== apartmentId) return a;
+        const nextCount = Math.max(0, a.reviewCount + countDelta);
+        if (nextCount === 0) return { ...a, reviewCount: 0, rating: 5.0 };
+        const rawTotal = a.rating * a.reviewCount + ratingDelta;
+        const clamped = Math.max(1, Math.min(5, Number((rawTotal / nextCount).toFixed(2))));
+        return { ...a, reviewCount: nextCount, rating: clamped };
+      })
+    );
+  };
+
+  const submitGuestReview = (
+    bookingId: string,
+    rating: number,
+    comment: string,
+    categories?: ReviewCategoryRatings
+  ) => {
+    const target = bookings.find((b) => b.id === bookingId);
+    if (!target) return;
+    const newRev: ReviewItem = {
+      id: `rev_${Date.now()}`,
+      apartmentId: target.apartmentId,
+      bookingId: target.id,
+      guestId: target.guestId,
+      unitCode: target.unitCode,
+      guestName: target.guestName,
+      guestInitials: target.guestName
+        .split(' ')
+        .map((s) => s[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase(),
+      rating,
+      categories: categories || {
+        cleanliness: rating,
+        checkIn: rating,
+        communication: rating,
+        wifiAndAccuracy: rating,
+      },
+      comment: comment.trim(),
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    setReviews((prev) => [newRev, ...prev]);
+    setBookings((prev) => prev.map((b) => (b.id === bookingId ? { ...b, reviewed: true } : b)));
+    adjustApartmentReviewRating(target.apartmentId, 1, rating);
+    showToast('Review Submitted', `Thank you for rating ${target.apartmentTitle} (${rating}★).`, 'success');
+  };
+
+  const editGuestReview = (
+    reviewId: string,
+    rating: number,
+    comment: string,
+    categories?: ReviewCategoryRatings
+  ) => {
+    const existing = reviews.find((r) => r.id === reviewId);
+    if (!existing) return;
+    const today = new Date().toISOString().slice(0, 10);
+    setReviews((prev) =>
+      prev.map((r) =>
+        r.id === reviewId
+          ? {
+              ...r,
+              rating,
+              comment: comment.trim(),
+              categories: categories || r.categories,
+              updatedAt: today,
+            }
+          : r
+      )
+    );
+    if (!existing.hiddenByAdmin && rating !== existing.rating) {
+      adjustApartmentReviewRating(existing.apartmentId, 0, rating - existing.rating);
+    }
+    showToast('Review Updated', `Saved your ${rating}★ review edits.`, 'success');
+  };
+
+  const deleteGuestReview = (reviewId: string) => {
+    const existing = reviews.find((r) => r.id === reviewId);
+    if (!existing) return;
+    setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+    if (existing.bookingId) {
+      setBookings((prev) =>
+        prev.map((b) => (b.id === existing.bookingId ? { ...b, reviewed: false } : b))
+      );
+    }
+    if (!existing.hiddenByAdmin) {
+      adjustApartmentReviewRating(existing.apartmentId, -1, -existing.rating);
+    }
+    showToast('Review Deleted', 'Removed review and recalculated listing rating.', 'info');
+  };
+
+  const toggleListingStatus = (apartmentId: string): { ok: boolean; reason?: string } => {
+    const apt = apartments.find((a) => a.id === apartmentId);
+    if (!apt) return { ok: false, reason: 'Listing not found.' };
+    if (apt.status !== 'published') {
+      if (apt.galleryImages.length === 0 || apt.units.length === 0) {
+        return { ok: false, reason: 'At least 1 photo and 1 unit required before publishing.' };
+      }
+      if (!currentUser?.hostProfile?.payoutReady) {
+        return { ok: false, reason: 'Verified Razorpay Route bank account required before publishing.' };
+      }
+    }
+    setApartments((prev) =>
+      prev.map((a) =>
+        a.id === apartmentId
+          ? { ...a, status: a.status === 'published' ? 'paused' : 'published' }
+          : a
+      )
+    );
+    return { ok: true };
+  };
+
+  const saveListing = (listing: Partial<ApartmentListing> & { id?: string }): ApartmentListing => {
+    if (listing.id) {
+      let updated: ApartmentListing | undefined;
+      setApartments((prev) =>
+        prev.map((a) => {
+          if (a.id !== listing.id) return a;
+          updated = { ...a, ...listing };
+          return updated;
+        })
+      );
+      showToast('Listing Saved', 'Your custom apartment updates are live.', 'success');
+      return updated || apartments[0];
+    }
+
+    const newApt: ApartmentListing = {
+      id: `apt_${Date.now()}`,
+      hostId: currentUser?.hostProfile?.id || 'host_01',
+      hostName: currentUser?.name || 'Meera Nair',
+      hostInitials: currentUser?.initials || 'MN',
+      hostRating: currentUser?.hostProfile?.rating || 4.9,
+      title: listing.title || 'New Roamverly Residence',
+      subtitle: listing.subtitle || 'Modern serviced apartment ready for travelers',
+      category: listing.category || 'Serviced Loft',
+      city: listing.city || 'Bengaluru',
+      neighborhood: listing.neighborhood || 'Koramangala',
+      address: listing.address || 'Koramangala 4th Block, Bengaluru',
+      mapCoords: { xPercent: 45, yPercent: 60, lat: 12.9352, lng: 77.6245 },
+      buildingName: listing.buildingName || 'Roamverly Suites',
+      unitCategoryLabel: listing.unitCategoryLabel || '1BHK Apartment',
+      nightlyRatePaise: listing.nightlyRatePaise || 420000,
+      weekendRatePaise: listing.weekendRatePaise || 480000,
+      cleaningFeePaise: listing.cleaningFeePaise || 40000,
+      securityDepositPaise: listing.securityDepositPaise || 0,
+      longStayDiscountPct: listing.longStayDiscountPct ?? 10,
+      minNights: listing.minNights || 1,
+      maxNights: listing.maxNights || 30,
+      advanceNoticeDays: listing.advanceNoticeDays ?? 0,
+      instantBook: listing.instantBook ?? true,
+      maxGuests: listing.maxGuests || 2,
+      bedrooms: listing.bedrooms || 1,
+      bathrooms: listing.bathrooms || 1,
+      rooms: listing.rooms || 2,
+      rating: 5.0,
+      reviewCount: 0,
+      cancellationPolicy: listing.cancellationPolicy || 'Flexible',
+      checkInTime: listing.checkInTime || '14:00',
+      checkOutTime: listing.checkOutTime || '11:00',
+      description: listing.description || 'Thoughtfully furnished serviced apartment.',
+      amenities:
+        listing.amenities && listing.amenities.length > 0
+          ? listing.amenities
+          : ['Fiber Wi-Fi', 'Air Conditioning', 'Full Kitchen'],
+      houseRules:
+        listing.houseRules && listing.houseRules.length > 0
+          ? listing.houseRules
+          : ['No smoking indoors', 'Quiet hours after 22:00'],
+      checkInGuide: listing.checkInGuide || {
+        accessMethod: 'Smart Keyless Lock',
+        accessCode: '1209#',
+        wifiName: 'Roamverly_Guest',
+        wifiPassword: 'StayWelcome26',
+        arrivalNotes: 'Self check-in keypad instructions sent upon booking.',
+      },
+      galleryImages:
+        listing.galleryImages && listing.galleryImages.length > 0
+          ? listing.galleryImages
+          : [
+              'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=1000&q=80',
+            ],
+      featured: listing.featured ?? false,
+      offerBadge: listing.offerBadge,
+      status: listing.status || 'published',
+      units: [
+        {
+          id: `unit_${Date.now()}`,
+          apartmentId: '',
+          unitCode: `${listing.buildingName || 'Suite'} • 101`,
+          floor: '1st Floor',
+          status: 'active',
+        },
+      ],
+      calendarOverrides: {},
+    };
+    newApt.units[0].apartmentId = newApt.id;
+    setApartments((prev) => [newApt, ...prev]);
+    showToast('Listing Published', `"${newApt.title}" is live for guests.`, 'success');
+    return newApt;
+  };
+
+  const duplicateListing = (apartmentId: string): ApartmentListing | null => {
+    const src = apartments.find((a) => a.id === apartmentId);
+    if (!src) return null;
+    const newId = `apt_${Date.now()}`;
+    const copy: ApartmentListing = {
+      ...src,
+      id: newId,
+      title: `${src.title} (Copy)`,
+      rating: 5.0,
+      reviewCount: 0,
+      featured: false,
+      status: 'paused',
+      units: src.units.map((u, idx) => ({
+        ...u,
+        id: `unit_${Date.now()}_${idx}`,
+        apartmentId: newId,
+      })),
+      calendarOverrides: {},
+    };
+    setApartments((prev) => [copy, ...prev]);
+    return copy;
+  };
+
+  const deleteListing = (apartmentId: string) => {
+    setApartments((prev) => prev.filter((a) => a.id !== apartmentId));
+  };
+
+  const toggleUnitStatus = (apartmentId: string, unitId: string) => {
+    setApartments((prev) =>
+      prev.map((a) => {
+        if (a.id !== apartmentId) return a;
+        return {
+          ...a,
+          units: a.units.map((u) =>
+            u.id === unitId
+              ? { ...u, status: u.status === 'active' ? 'maintenance' : 'active' }
+              : u
+          ),
+        };
+      })
+    );
+  };
+
+  const addUnitToApartment = (apartmentId: string, unitCode: string, floor: string) => {
+    const trimmedCode = unitCode.trim();
+    if (!trimmedCode) return;
+    setApartments((prev) =>
+      prev.map((a) => {
+        if (a.id !== apartmentId) return a;
+        return {
+          ...a,
+          units: [
+            ...a.units,
+            {
+              id: `unit_${Date.now()}`,
+              apartmentId: a.id,
+              unitCode: trimmedCode,
+              floor: floor.trim() || '1st Floor',
+              status: 'active',
+            },
+          ],
+        };
+      })
+    );
+  };
+
+  const updateUnitDetails = (
+    apartmentId: string,
+    unitId: string,
+    patch: {
+      unitCode?: string;
+      floor?: string;
+      unitLabel?: string;
+      status?: 'active' | 'maintenance';
+      nightlyRatePaise?: number | null;
+      checkInGuide?: {
+        accessMethod?: AccessMethod;
+        accessCode?: string;
+        wifiName?: string;
+        wifiPassword?: string;
+        arrivalNotes?: string;
+      };
+    }
+  ) => {
+    setApartments((prev) =>
+      prev.map((a) => {
+        if (a.id !== apartmentId) return a;
+        return {
+          ...a,
+          units: a.units.map((u) => {
+            if (u.id !== unitId) return u;
+            return {
+              ...u,
+              unitCode: patch.unitCode !== undefined ? patch.unitCode.trim() || u.unitCode : u.unitCode,
+              floor: patch.floor !== undefined ? patch.floor.trim() || u.floor : u.floor,
+              unitLabel:
+                patch.unitLabel !== undefined ? patch.unitLabel.trim() || undefined : u.unitLabel,
+              status: patch.status ?? u.status,
+              nightlyRatePaise:
+                patch.nightlyRatePaise === null
+                  ? undefined
+                  : patch.nightlyRatePaise !== undefined
+                  ? patch.nightlyRatePaise > 0
+                    ? patch.nightlyRatePaise
+                    : undefined
+                  : u.nightlyRatePaise,
+              checkInGuide: patch.checkInGuide
+                ? {
+                    ...u.checkInGuide,
+                    ...patch.checkInGuide,
+                  }
+                : u.checkInGuide,
+            };
+          }),
+        };
+      })
+    );
+    showToast('Unit Customized', 'Saved unit-wise key, Wi-Fi & rate settings.', 'success');
+  };
+
+  const toggleCalendarDayBlock = (apartmentId: string, date: string) => {
+    setApartments((prev) =>
+      prev.map((a) => {
+        if (a.id !== apartmentId) return a;
+        const current = a.calendarOverrides[date];
+        if (current?.status === 'booked') return a;
+        const nextOverrides = { ...a.calendarOverrides };
+        if (current?.status === 'blocked') {
+          delete nextOverrides[date];
+        } else {
+          nextOverrides[date] = { date, status: 'blocked', note: 'Host block' };
+        }
+        return { ...a, calendarOverrides: nextOverrides };
+      })
+    );
+    showToast('Calendar Updated', `Updated ${date} availability & rate.`, 'info');
+  };
+
+  const updateCalendarDay = (
+    apartmentId: string,
+    date: string,
+    patch: { status: 'available' | 'blocked'; customNightlyPaise?: number; note?: string; unitId?: string }
+  ) => {
+    setApartments((prev) =>
+      prev.map((a) => {
+        if (a.id !== apartmentId) return a;
+        const hasCustomPrice = Boolean(patch.customNightlyPaise && patch.customNightlyPaise > 0);
+        const cleanNote = patch.note?.trim();
+
+        if (patch.unitId) {
+          return {
+            ...a,
+            units: a.units.map((u) => {
+              if (u.id !== patch.unitId) return u;
+              const current = u.calendarOverrides?.[date];
+              if (current?.status === 'booked') return u;
+              const nextUnitOv = { ...(u.calendarOverrides || {}) };
+              if (patch.status === 'available' && !hasCustomPrice && !cleanNote) {
+                delete nextUnitOv[date];
+              } else {
+                nextUnitOv[date] = {
+                  date,
+                  status: patch.status,
+                  customNightlyPaise: hasCustomPrice ? patch.customNightlyPaise : undefined,
+                  note: cleanNote || (patch.status === 'blocked' ? `Blocked (${u.unitCode})` : undefined),
+                };
+              }
+              return { ...u, calendarOverrides: nextUnitOv };
+            }),
+          };
+        }
+
+        const current = a.calendarOverrides[date];
+        if (current?.status === 'booked') return a;
+        const nextOverrides = { ...a.calendarOverrides };
+        if (patch.status === 'available' && !hasCustomPrice && !cleanNote) {
+          delete nextOverrides[date];
+        } else {
+          nextOverrides[date] = {
+            date,
+            status: patch.status,
+            customNightlyPaise: hasCustomPrice ? patch.customNightlyPaise : undefined,
+            note: cleanNote || (patch.status === 'blocked' ? 'Host block' : undefined),
+          };
+        }
+        return { ...a, calendarOverrides: nextOverrides };
+      })
+    );
+    showToast(
+      patch.unitId ? 'Unit Calendar Updated' : 'Calendar Updated',
+      `Updated ${date} availability & rate.`,
+      'info'
+    );
+  };
+
+  const updateApartmentRates = (
+    apartmentId: string,
+    nightlyPaise: number,
+    weekendPaise: number,
+    cleaningPaise: number,
+    minNights: number,
+    extra?: {
+      securityDepositPaise?: number;
+      longStayDiscountPct?: number;
+      maxNights?: number;
+      instantBook?: boolean;
+      checkInTime?: string;
+      checkOutTime?: string;
+    }
+  ) => {
+    setApartments((prev) =>
+      prev.map((a) =>
+        a.id === apartmentId
+          ? {
+              ...a,
+              nightlyRatePaise: nightlyPaise,
+              weekendRatePaise: weekendPaise,
+              cleaningFeePaise: cleaningPaise,
+              minNights,
+              ...(extra || {}),
+            }
+          : a
+      )
+    );
+    showToast('Pricing & Rules Saved', 'Updated nightly, weekend & stay rules.', 'success');
+  };
+
+  const respondToBookingRequest = (bookingId: string, decision: 'accept' | 'decline') => {
+    const target = bookings.find((b) => b.id === bookingId);
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              status: decision === 'accept' ? 'awaiting_payment' : 'declined',
+              holdReason:
+                decision === 'accept'
+                  ? 'Approved by Host — guest payment window open'
+                  : 'Declined by Host — inventory released',
+            }
+          : b
+      )
+    );
+    if (target) {
+      setNotifications((prev) => [
+        {
+          id: `notif_${Date.now()}`,
+          recipientRole: 'guest',
+          category: 'booking',
+          title:
+            decision === 'accept'
+              ? `Request Approved • ${target.reference}`
+              : `Request Declined • ${target.reference}`,
+          body:
+            decision === 'accept'
+              ? `${target.hostName} approved ${target.apartmentTitle}. Tap to complete payment.`
+              : `${target.hostName} could not accommodate ${target.apartmentTitle} for those dates.`,
+          createdAt: 'Just now',
+          read: false,
+          deepLink: `/(guest)/booking/${target.id}`,
+        },
+        ...prev,
+      ]);
+      showToast(
+        decision === 'accept' ? `Approved • ${target.reference}` : `Declined • ${target.reference}`,
+        decision === 'accept'
+          ? 'Guest notified to complete payment.'
+          : 'Booking declined & dates released.',
+        decision === 'accept' ? 'success' : 'warning'
+      );
+    }
+  };
+
+  const assignUnitToBooking = (bookingId: string, unitId: string) => {
+    const target = bookings.find((b) => b.id === bookingId);
+    const apt = apartments.find((a) => a.id === target?.apartmentId);
+    const unit = apt?.units.find((u) => u.id === unitId);
+    if (!unit || !apt) return;
+    const oldUnitGuide = resolveUnitGuide(apt, target?.unitId);
+    const newUnitGuide = resolveUnitGuide(apt, unit.id);
+    setBookings((prev) =>
+      prev.map((b) => {
+        if (b.id !== bookingId) return b;
+        const shouldAdoptUnitCode =
+          !b.roomAccessCode || b.roomAccessCode === oldUnitGuide.accessCode || !b.keySharedAt;
+        return {
+          ...b,
+          unitId: unit.id,
+          unitCode: unit.unitCode,
+          roomAccessCode: shouldAdoptUnitCode ? newUnitGuide.accessCode : b.roomAccessCode,
+        };
+      })
+    );
+  };
+
+  const updateBookingRoomKey = (
+    bookingId: string,
+    patch: { roomAccessCode?: string; keyShareStatus?: 'locked' | 'unlocked'; regenerate?: boolean }
+  ) => {
+    const target = bookings.find((b) => b.id === bookingId);
+    if (!target) return;
+    const apt = apartments.find((a) => a.id === target.apartmentId);
+    const nextCode = patch.regenerate
+      ? generateRoomAccessCode(apt?.checkInGuide.accessCode)
+      : patch.roomAccessCode !== undefined
+      ? patch.roomAccessCode.trim() || apt?.checkInGuide.accessCode || target.roomAccessCode
+      : target.roomAccessCode;
+    const nextShare = patch.keyShareStatus ?? target.keyShareStatus;
+    const nextSharedAt = nextShare === 'unlocked' ? new Date().toISOString() : target.keySharedAt;
+
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              roomAccessCode: nextCode,
+              keyShareStatus: nextShare,
+              keySharedAt: nextSharedAt,
+            }
+          : b
+      )
+    );
+    showToast(
+      nextShare === 'locked' ? 'Room Key Locked' : 'Room Key Updated',
+      nextShare === 'locked'
+        ? `Key hidden from ${target.guestName} until you unlock it.`
+        : `Door code ${nextCode || apt?.checkInGuide.accessCode || ''} saved for ${target.reference}.`,
+      nextShare === 'locked' ? 'warning' : 'success'
+    );
+  };
+
+  const shareRoomKeyWithGuest = (bookingId: string) => {
+    const target = bookings.find((b) => b.id === bookingId);
+    const apt = apartments.find((a) => a.id === target?.apartmentId);
+    if (!target || !apt) return;
+
+    const code = target.roomAccessCode?.trim() || generateRoomAccessCode(apt.checkInGuide.accessCode);
+    const nowIso = new Date().toISOString();
+    const updatedBooking: BookingRecord = {
+      ...target,
+      roomAccessCode: code,
+      keyShareStatus: 'unlocked',
+      keySharedAt: nowIso,
+    };
+
+    setBookings((prev) =>
+      prev.map((b) => (b.id === bookingId ? updatedBooking : b))
+    );
+
+    const guideText = formatCheckInGuideText(apt, updatedBooking);
+    const convId = startConversationForBooking(bookingId);
+    sendMessage(convId, guideText, undefined, 'host');
+    setNotifications((prev) => [
+      {
+        id: `notif_${Date.now()}`,
+        recipientRole: 'guest',
+        category: 'booking',
+        title: `Room Key & Wi-Fi Unlocked • ${target.reference}`,
+        body: `Door Code: ${code} • Wi-Fi: ${apt.checkInGuide.wifiName} (${apt.checkInGuide.wifiPassword}). Tap to copy.`,
+        createdAt: 'Just now',
+        read: false,
+        deepLink: `/(guest)/booking/${target.id}`,
+      },
+      ...prev,
+    ]);
+    showToast(
+      'Room Key & Wi-Fi Shared',
+      `Unlocked ${code} & Wi-Fi password for ${target.guestName}.`,
+      'success'
+    );
+  };
+
+  const updateHostBookingDetails = (
+    bookingId: string,
+    patch: {
+      guestName?: string;
+      guestPhone?: string;
+      guestEmail?: string;
+      checkInDate?: string;
+      checkOutDate?: string;
+      adults?: number;
+      children?: number;
+      specialRequests?: string;
+      hostNotes?: string;
+      grossAmountPaise?: number;
+    }
+  ) => {
+    const target = bookings.find((b) => b.id === bookingId);
+    if (!target) return;
+    const nextIn = patch.checkInDate ?? target.checkInDate;
+    const nextOut = patch.checkOutDate ?? target.checkOutDate;
+    const nights = calculateNights(nextIn, nextOut);
+    const nextGross = patch.grossAmountPaise ?? target.grossAmountPaise;
+    const nextCommission = calculateCommissionPaise(nextGross, target.commissionPaise);
+    const nextHostPayable = Math.max(0, nextGross - nextCommission);
+
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              ...patch,
+              checkInDate: nextIn,
+              checkOutDate: nextOut,
+              nights,
+              grossAmountPaise: nextGross,
+              commissionPaise: nextCommission,
+              hostPayablePaise: nextHostPayable,
+            }
+          : b
+      )
+    );
+    setPayments((prev) =>
+      prev.map((p) =>
+        p.bookingId === bookingId && p.status === 'captured'
+          ? {
+              ...p,
+              guestName: patch.guestName ?? p.guestName,
+              grossAmountPaise: nextGross,
+              commissionPaise: nextCommission,
+              hostPayablePaise: nextHostPayable,
+            }
+          : p
+      )
+    );
+    showToast('Guest Details Updated', `Saved custom changes for ${target.reference}.`, 'success');
+  };
+
+  const verifyCheckIn = (
+    bookingId: string,
+    source: 'host_manual' | 'guest_self' | 'auto_schedule' = 'host_manual'
+  ) => {
+    const nowIso = new Date().toISOString();
+    const target = bookings.find((b) => b.id === bookingId);
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              status: 'checked_in',
+              checkInVerifiedAt: nowIso,
+              checkInSource: source,
+              holdReason:
+                source === 'guest_self'
+                  ? 'Guest self checked-in • Payout held until Checkout + 8h'
+                  : source === 'auto_schedule'
+                  ? 'Auto checked-in at scheduled arrival • Payout held until Checkout + 8h'
+                  : 'Active stay — payout held until Checkout + 8h',
+            }
+          : b
+      )
+    );
+    if (target) {
+      setNotifications((prev) => [
+        {
+          id: `notif_${Date.now()}`,
+          recipientRole: source === 'guest_self' ? 'host' : 'guest',
+          category: 'booking',
+          title:
+            source === 'guest_self'
+              ? `Guest Checked In • ${target.reference}`
+              : source === 'auto_schedule'
+              ? `Auto Check-In Active • ${target.reference}`
+              : `Check-In Verified • ${target.reference}`,
+          body:
+            source === 'guest_self'
+              ? `${target.guestName} confirmed arrival at ${target.apartmentTitle}.`
+              : `Welcome to ${target.apartmentTitle}! Your stay is now checked in.`,
+          createdAt: 'Just now',
+          read: false,
+          deepLink:
+            source === 'guest_self'
+              ? `/(host)/booking/${target.id}`
+              : `/(guest)/booking/${target.id}`,
+        },
+        ...prev,
+      ]);
+      showToast(
+        source === 'guest_self'
+          ? 'Self Check-In Complete'
+          : source === 'auto_schedule'
+          ? 'Auto Check-In Active'
+          : 'Check-In Verified',
+        `${target.guestName} checked in (${target.reference}).`,
+        'success'
+      );
+    }
+  };
+
+  const verifyCheckOut = (
+    bookingId: string,
+    source: 'host_manual' | 'guest_self' | 'auto_schedule' = 'host_manual'
+  ) => {
+    const now = new Date();
+    const eligibleAt = new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString();
+    const target = bookings.find((b) => b.id === bookingId);
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              status: 'checked_out',
+              checkOutVerifiedAt: now.toISOString(),
+              checkOutSource: source,
+              settlementEligibleAt: eligibleAt,
+              settlementStatus: 'held',
+              holdReason:
+                source === 'guest_self'
+                  ? 'Guest checked out • Payout eligible in 8 hours'
+                  : source === 'auto_schedule'
+                  ? 'Auto checked-out • Payout eligible in 8 hours'
+                  : 'Checkout verified • Payout eligible in 8 hours',
+            }
+          : b
+      )
+    );
+    setPayments((prev) =>
+      prev.map((p) =>
+        p.bookingId === bookingId
+          ? {
+              ...p,
+              releaseEligibilityLabel: 'Checkout Verified • Releases +8h',
+            }
+          : p
+      )
+    );
+    if (target) {
+      const ts = Date.now();
+      setNotifications((prev) => [
+        {
+          id: `notif_${ts}_g`,
+          recipientRole: 'guest',
+          category: 'booking',
+          title:
+            source === 'auto_schedule'
+              ? `Auto Check-Out Complete • ${target.reference}`
+              : `Check-Out Complete • ${target.reference}`,
+          body: `Thanks for staying at ${target.apartmentTitle}! Tap to leave an Airbnb-style review.`,
+          createdAt: 'Just now',
+          read: false,
+          deepLink: `/(guest)/booking/${target.id}`,
+        },
+        {
+          id: `notif_${ts}_h`,
+          recipientRole: 'host',
+          category: 'reminder',
+          title: `8h Payout Timer Started • ${target.reference}`,
+          body: `${
+            source === 'guest_self' ? `${target.guestName} checked out early.` : 'Check-out complete.'
+          } ${formatInrFromPaise(target.hostPayablePaise)} releases from Admin Escrow in 8 hours.`,
+          createdAt: 'Just now',
+          read: false,
+          deepLink: `/(host)/earnings`,
+        },
+        ...prev,
+      ]);
+      showToast(
+        'Check-Out Complete • 8h Timer Started',
+        `${formatInrFromPaise(target.hostPayablePaise)} releases from Admin Escrow in 8h.`,
+        'info'
+      );
+    }
+  };
+
+  const toggleBookingAutoLifecycle = (bookingId: string) => {
+    const target = bookings.find((b) => b.id === bookingId);
+    if (!target) return;
+    const apt = apartments.find((a) => a.id === target.apartmentId);
+    const cur = target.autoCheckInOut ?? apt?.autoCheckInOut ?? true;
+    const next = !cur;
+    setBookings((prev) =>
+      prev.map((b) => (b.id === bookingId ? { ...b, autoCheckInOut: next } : b))
+    );
+    showToast(
+      next ? 'Auto Check-In/Out Enabled' : 'Manual Host Check-In/Out',
+      next
+        ? `${target.reference} will auto check-in/out by stay schedule.`
+        : `${target.reference} switched to manual Host verification.`,
+      'info'
+    );
+  };
+
+  const [lifecycleTick, setLifecycleTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setLifecycleTick((t) => t + 1), 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const now = new Date();
+    const newNotifs: NotificationItem[] = [];
+    const settledIds = new Set<string>();
+    const checkedOutIds = new Set<string>();
+    let changed = false;
+
+    const nextBookings = bookings.map((b) => {
+      const apt = apartments.find((a) => a.id === b.apartmentId);
+      if (!apt) return b;
+      const sched = getStayScheduleInfo(b, apt, now);
+      if (!sched.autoEnabled) return b;
+
+      if (b.status === 'confirmed' && sched.isPastCheckOut && sched.scheduledCheckOutAt) {
+        changed = true;
+        checkedOutIds.add(b.id);
+        const checkOutIso = sched.scheduledCheckOutAt.toISOString();
+        const eligibleIso = new Date(
+          sched.scheduledCheckOutAt.getTime() + 8 * 60 * 60 * 1000
+        ).toISOString();
+        newNotifs.push({
+          id: `notif_auto_out_${b.id}`,
+          recipientRole: 'guest',
+          category: 'booking',
+          title: `Stay Completed • ${b.reference}`,
+          body: `Auto check-out finished for ${b.apartmentTitle}. Tap to leave a stay review.`,
+          createdAt: 'Just now',
+          read: false,
+          deepLink: `/(guest)/booking/${b.id}`,
+        });
+        return {
+          ...b,
+          status: 'checked_out' as const,
+          checkInVerifiedAt: b.checkInVerifiedAt || sched.scheduledCheckInAt?.toISOString() || now.toISOString(),
+          checkOutVerifiedAt: checkOutIso,
+          checkInSource: b.checkInSource || ('auto_schedule' as const),
+          checkOutSource: 'auto_schedule' as const,
+          settlementEligibleAt: eligibleIso,
+          settlementStatus: 'held' as const,
+          holdReason: 'Auto checked-out • Payout eligible in 8 hours',
+        };
+      }
+
+      if (b.status === 'confirmed' && sched.isPastCheckIn) {
+        changed = true;
+        newNotifs.push({
+          id: `notif_auto_in_${b.id}`,
+          recipientRole: 'guest',
+          category: 'booking',
+          title: `Auto Check-In Active • ${b.reference}`,
+          body: `Check-in time (${apt.checkInTime}) has arrived for ${b.apartmentTitle}. Your Room Key & Wi-Fi are ready.`,
+          createdAt: 'Just now',
+          read: false,
+          deepLink: `/(guest)/booking/${b.id}`,
+        });
+        return {
+          ...b,
+          status: 'checked_in' as const,
+          checkInVerifiedAt: b.checkInVerifiedAt || now.toISOString(),
+          checkInSource: 'auto_schedule' as const,
+          holdReason: `Auto checked-in • Active until ${b.checkOutDate} ${apt.checkOutTime}`,
+        };
+      }
+
+      if (b.status === 'checked_in' && sched.isPastCheckOut) {
+        changed = true;
+        checkedOutIds.add(b.id);
+        const eligibleIso = new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString();
+        newNotifs.push({
+          id: `notif_auto_out_${b.id}`,
+          recipientRole: 'guest',
+          category: 'booking',
+          title: `Auto Check-Out Complete • ${b.reference}`,
+          body: `Check-out time (${apt.checkOutTime}) reached. Tap to rate your stay at ${b.apartmentTitle}.`,
+          createdAt: 'Just now',
+          read: false,
+          deepLink: `/(guest)/booking/${b.id}`,
+        });
+        return {
+          ...b,
+          status: 'checked_out' as const,
+          checkOutVerifiedAt: now.toISOString(),
+          checkOutSource: 'auto_schedule' as const,
+          settlementEligibleAt: eligibleIso,
+          settlementStatus: 'held' as const,
+          holdReason: 'Auto checked-out • Payout eligible in 8 hours',
+        };
+      }
+
+      if (
+        b.status === 'checked_out' &&
+        b.settlementStatus === 'held' &&
+        b.settlementEligibleAt &&
+        now.getTime() >= new Date(b.settlementEligibleAt).getTime()
+      ) {
+        changed = true;
+        settledIds.add(b.id);
+        newNotifs.push({
+          id: `notif_auto_settle_${b.id}`,
+          recipientRole: 'host',
+          category: 'payout',
+          title: `Auto Settlement Released • ${b.reference}`,
+          body: `8h window elapsed: ${formatInrFromPaise(b.hostPayablePaise)} credited to Host Account.`,
+          createdAt: 'Just now',
+          read: false,
+          deepLink: `/(host)/earnings`,
+        });
+        return {
+          ...b,
+          status: 'completed' as const,
+          settlementStatus: 'settled' as const,
+          escrowHolder: 'released_to_host' as const,
+          settledAt: now.toISOString(),
+          holdReason: 'Auto-released 8h after checkout',
+        };
+      }
+
+      return b;
+    });
+
+    if (changed) {
+      setBookings(nextBookings);
+      if (checkedOutIds.size > 0 || settledIds.size > 0) {
+        setPayments((prev) =>
+          prev.map((p) => {
+            if (settledIds.has(p.bookingId)) {
+              return {
+                ...p,
+                settlementStatus: 'settled',
+                escrowAccountLabel: 'Released to Host Bank Account',
+                releaseEligibilityLabel: 'Auto-Settled after Checkout + 8h',
+              };
+            }
+            if (checkedOutIds.has(p.bookingId)) {
+              return {
+                ...p,
+                releaseEligibilityLabel: 'Auto Check-Out • Releases +8h',
+              };
+            }
+            return p;
+          })
+        );
+      }
+      if (newNotifs.length > 0) {
+        setNotifications((prev) => [...newNotifs, ...prev]);
+      }
+    }
+  }, [lifecycleTick, bookings, apartments]);
+
+  const markNoShow = (bookingId: string) => {
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              status: 'no_show',
+              holdReason: 'Marked No-Show — external ops review in Option 1',
+            }
+          : b
+      )
+    );
+  };
+
+  const createOfflineWalkInBooking = (input: {
+    apartmentId: string;
+    unitId?: string;
+    guestName: string;
+    guestPhone: string;
+    guestEmail?: string;
+    checkInDate: string;
+    checkOutDate: string;
+    adults?: number;
+    grossAmountPaise: number;
+    hostNotes?: string;
+    method?: 'UPI' | 'Card' | 'Offline';
+  }): BookingRecord => {
+    const apt = apartments.find((a) => a.id === input.apartmentId) || apartments[0];
+    const nights = calculateNights(input.checkInDate, input.checkOutDate);
+    const chosenUnit =
+      (input.unitId ? apt.units.find((u) => u.id === input.unitId) : undefined) ||
+      apt.units.find((u) => u.status === 'active') ||
+      apt.units[0];
+    const newBkg: BookingRecord = {
+      id: `bkg_${Date.now()}`,
+      reference: `RV-OFF-${Math.floor(1000 + Math.random() * 8999)}`,
+      apartmentId: apt.id,
+      apartmentTitle: apt.title,
+      apartmentCity: apt.city,
+      apartmentImage: apt.galleryImages[0],
+      unitId: chosenUnit?.id,
+      unitCode: chosenUnit?.unitCode,
+      guestId: 'offline_walkin',
+      guestName: input.guestName,
+      guestEmail: input.guestEmail?.trim() || 'walkin@roamverly.example',
+      guestPhone: input.guestPhone,
+      hostId: apt.hostId,
+      hostName: apt.hostName,
+      checkInDate: input.checkInDate,
+      checkOutDate: input.checkOutDate,
+      nights,
+      adults: input.adults || 1,
+      children: 0,
+      hostNotes: input.hostNotes?.trim() || undefined,
+      bookingMode: 'instant',
+      isOfflineWalkIn: true,
+      status: 'confirmed',
+      paymentStatus: 'captured',
+      refundStatus: 'none',
+      settlementStatus: 'settled',
+      escrowHolder: 'released_to_host',
+      grossAmountPaise: input.grossAmountPaise,
+      nightlySubtotalPaise: input.grossAmountPaise,
+      cleaningFeePaise: 0,
+      discountPaise: 0,
+      guestServiceFeePaise: 0,
+      commissionPaise: 0,
+      gatewayFeePaise: 0,
+      hostPayablePaise: input.grossAmountPaise,
+      refundAmountPaise: 0,
+      cancellationPolicySnapshot: apt.cancellationPolicy,
+      roomAccessCode: generateRoomAccessCode(apt.checkInGuide.accessCode),
+      keyShareStatus: 'unlocked',
+      keySharedAt: new Date().toISOString(),
+      holdReason: 'Permitted offline walk-in reservation',
+      createdAt: new Date().toISOString(),
+      reviewed: false,
+    };
+    setBookings((prev) => [newBkg, ...prev]);
+    setPayments((prev) => [
+      {
+        id: `pay_${Date.now()}`,
+        bookingId: newBkg.id,
+        bookingReference: newBkg.reference,
+        guestId: newBkg.guestId,
+        guestName: newBkg.guestName,
+        hostId: newBkg.hostId,
+        hostName: newBkg.hostName,
+        method: input.method || 'UPI',
+        status: 'captured',
+        grossAmountPaise: newBkg.grossAmountPaise,
+        commissionPaise: 0,
+        gatewayFeePaise: 0,
+        hostPayablePaise: newBkg.hostPayablePaise,
+        refundAmountPaise: 0,
+        refundStatus: 'none',
+        settlementStatus: 'settled',
+        releaseEligibilityLabel: 'Offline Walk-In (Direct Settlement)',
+        escrowAccountLabel: 'Direct Host Collection (Walk-In)',
+        providerOrderId: `walkin_${newBkg.reference}`,
+        providerPaymentId: `walkin_cash_upi_${Math.floor(1000 + Math.random() * 8999)}`,
+        createdAt: new Date().toISOString(),
+        isDemo: true,
+      },
+      ...prev,
+    ]);
+    const walkDates = getEachStayDate(input.checkInDate, input.checkOutDate);
+    if (walkDates.length > 0) {
+      setApartments((prev) =>
+        prev.map((a) => {
+          if (a.id !== apt.id) return a;
+          const nextOverrides = { ...a.calendarOverrides };
+          for (const d of walkDates) {
+            nextOverrides[d] = { date: d, status: 'booked', note: newBkg.reference };
+          }
+          return { ...a, calendarOverrides: nextOverrides };
+        })
+      );
+    }
+    showToast('Walk-In Booking Recorded', `${newBkg.reference} for ${newBkg.guestName} added.`, 'success');
+    return newBkg;
+  };
+
+  const advanceDemoSettlementClock8h = (bookingId: string) => {
+    const now = new Date();
+    const settledIso = now.toISOString();
+    const checkOutIso = new Date(now.getTime() - 8 * 60 * 60 * 1000).toISOString();
+    const trfId = `trf_demo_${Math.floor(1000 + Math.random() * 8999)}`;
+    const target = bookings.find((b) => b.id === bookingId);
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              status: 'completed',
+              checkInVerifiedAt: b.checkInVerifiedAt || checkOutIso,
+              checkOutVerifiedAt: b.checkOutVerifiedAt || checkOutIso,
+              settlementEligibleAt: b.settlementEligibleAt || settledIso,
+              settlementStatus: 'settled',
+              escrowHolder: 'released_to_host',
+              settledAt: settledIso,
+              holdReason: `Admin Escrow +8h elapsed → Credited Host Account ${formatInrFromPaise(b.hostPayablePaise)} (Gross ${formatInrFromPaise(b.grossAmountPaise)} − Commission ${formatInrFromPaise(b.commissionPaise)})`,
+            }
+          : b
+      )
+    );
+    setPayments((prev) =>
+      prev.map((p) =>
+        p.bookingId === bookingId
+          ? {
+              ...p,
+              settlementStatus: 'settled',
+              providerTransferId: trfId,
+              escrowAccountLabel: 'Released to Host Bank Account',
+              releaseEligibilityLabel: `Admin Escrow → Host Credited after +8h (${trfId})`,
+            }
+          : p
+      )
+    );
+    if (target) {
+      setNotifications((prev) => [
+        {
+          id: `notif_${Date.now()}`,
+          recipientRole: 'host',
+          category: 'payout',
+          title: `Host Account Credited • ${target.reference}`,
+          body: `${formatInrFromPaise(target.hostPayablePaise)} received after 8h Admin Escrow hold (${formatInrFromPaise(target.grossAmountPaise)} gross − ${formatInrFromPaise(target.commissionPaise)} commission).`,
+          createdAt: 'Just now',
+          read: false,
+          deepLink: `/(host)/earnings`,
+        },
+        ...prev,
+      ]);
+      showToast(
+        `Host Account Credited • ${formatInrFromPaise(target.hostPayablePaise)}`,
+        `8h Escrow elapsed: ${formatInrFromPaise(target.grossAmountPaise)} − ${formatInrFromPaise(target.commissionPaise)} fee.`,
+        'success',
+        '/(host)/earnings'
+      );
+    }
+  };
+
+  const addQuickReplyTemplate = (
+    title: string,
+    body: string,
+    category: QuickReplyTemplate['category'] = 'custom'
+  ) => {
+    if (!title.trim() || !body.trim()) return;
+    setQuickTemplates((prev) => [
+      { id: `tpl_${Date.now()}`, title: title.trim(), body: body.trim(), category },
+      ...prev,
+    ]);
+  };
+
+  const updateQuickReplyTemplate = (id: string, title: string, body: string) => {
+    setQuickTemplates((prev) =>
+      prev.map((t) =>
+        t.id === id ? { ...t, title: title.trim() || t.title, body: body.trim() || t.body } : t
+      )
+    );
+  };
+
+  const deleteQuickReplyTemplate = (id: string) => {
+    setQuickTemplates((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const sendHostReachOut = (
+    bookingId: string,
+    title: string,
+    message: string,
+    alsoMessageChat = true
+  ) => {
+    const target = bookings.find((b) => b.id === bookingId);
+    if (!target || !message.trim()) return;
+    if (alsoMessageChat) {
+      const convId = startConversationForBooking(bookingId);
+      sendMessage(convId, message.trim(), undefined, 'host');
+    }
+    setNotifications((prev) => [
+      {
+        id: `notif_${Date.now()}`,
+        recipientRole: 'guest',
+        category: 'reminder',
+        title: title.trim() || `Host Reminder • ${target.reference}`,
+        body: message.trim(),
+        createdAt: 'Just now',
+        read: false,
+        deepLink: `/(guest)/booking/${target.id}`,
+      },
+      ...prev,
+    ]);
+    showToast('Guest Reach-Out Sent', `Delivered message & reminder to ${target.guestName}.`, 'success');
+  };
+
+  const triggerDemoReminder = (
+    recipientRole: 'guest' | 'host',
+    preset: 'checkin' | 'checkout' | 'payout_8h' | 'request'
+  ) => {
+    const sampleBkg =
+      bookings.find((b) => b.status === 'confirmed' || b.status === 'checked_in') || bookings[0];
+    const ts = Date.now();
+    if (recipientRole === 'host') {
+      const map: Record<typeof preset, Omit<NotificationItem, 'id' | 'createdAt' | 'read'>> = {
+        checkin: {
+          recipientRole: 'host',
+          category: 'reminder',
+          title: `Arrival Reminder • ${sampleBkg?.guestName || 'Guest'}`,
+          body: `${sampleBkg?.apartmentTitle || 'Your apartment'} check-in opens at 14:00. Verify unit assignment & smart lock code.`,
+          deepLink: sampleBkg ? `/(host)/booking/${sampleBkg.id}` : '/(host)/bookings',
+        },
+        checkout: {
+          recipientRole: 'host',
+          category: 'reminder',
+          title: `Check-Out Reminder • ${sampleBkg?.reference || 'RV-2026'}`,
+          body: `Guest check-out due at 11:00 AM. Verify departure to start the 8-hour Admin Escrow release timer.`,
+          deepLink: sampleBkg ? `/(host)/booking/${sampleBkg.id}` : '/(host)/bookings',
+        },
+        payout_8h: {
+          recipientRole: 'host',
+          category: 'payout',
+          title: `8h Admin Hold Release Ready`,
+          body: `8 hours elapsed since check-out! Net payout (Gross − Commission) is ready to credit your verified bank account.`,
+          deepLink: '/(host)/earnings',
+        },
+        request: {
+          recipientRole: 'host',
+          category: 'booking',
+          title: `Pending Request Reminder`,
+          body: `Respond to pending guest booking requests within 12 hours to keep your 98% host response rate.`,
+          deepLink: '/(host)/bookings',
+        },
+      };
+      setNotifications((prev) => [
+        { id: `notif_${ts}`, createdAt: 'Just now', read: false, ...map[preset] },
+        ...prev,
+      ]);
+    } else {
+      const map: Record<typeof preset, Omit<NotificationItem, 'id' | 'createdAt' | 'read'>> = {
+        checkin: {
+          recipientRole: 'guest',
+          category: 'reminder',
+          title: `Check-In Reminder • ${sampleBkg?.apartmentTitle || 'Your Stay'}`,
+          body: `Your stay starts soon! Tap to view your door access code, Wi-Fi password, and arrival notes.`,
+          deepLink: sampleBkg ? `/(guest)/booking/${sampleBkg.id}` : '/(guest)/bookings',
+        },
+        checkout: {
+          recipientRole: 'guest',
+          category: 'reminder',
+          title: `Check-Out Reminder • 11:00 AM`,
+          body: `Please check out by 11:00 AM and leave keys inside. Your payment remains safely tracked in Admin Escrow.`,
+          deepLink: sampleBkg ? `/(guest)/booking/${sampleBkg.id}` : '/(guest)/bookings',
+        },
+        payout_8h: {
+          recipientRole: 'guest',
+          category: 'payment',
+          title: `Escrow Receipt & Review Reminder`,
+          body: `Stay completed! Tap to view your payment receipt or rate your host experience.`,
+          deepLink: sampleBkg ? `/(guest)/booking/${sampleBkg.id}` : '/(guest)/payments',
+        },
+        request: {
+          recipientRole: 'guest',
+          category: 'booking',
+          title: `Complete Payment Reminder`,
+          body: `Your booking hold is waiting — complete payment to confirm your dates and unlock your check-in guide.`,
+          deepLink: sampleBkg ? `/(guest)/booking/${sampleBkg.id}` : '/(guest)/bookings',
+        },
+      };
+      setNotifications((prev) => [
+        { id: `notif_${ts}`, createdAt: 'Just now', read: false, ...map[preset] },
+        ...prev,
+      ]);
+      showToast(map[preset].title, map[preset].body, 'warning', map[preset].deepLink);
+    }
+  };
+
+  const replyToReview = (reviewId: string, reply: string) => {
+    const today = new Date().toISOString().slice(0, 10);
+    setReviews((prev) =>
+      prev.map((r) =>
+        r.id === reviewId
+          ? { ...r, hostReply: reply.trim(), hostReplyUpdatedAt: today }
+          : r
+      )
+    );
+    showToast('Reply Saved', 'Host response updated on public review.', 'success');
+  };
+
+  const reportReview = (reviewId: string, reason?: string) => {
+    setReviews((prev) =>
+      prev.map((r) =>
+        r.id === reviewId
+          ? {
+              ...r,
+              reported: true,
+              reportReason: reason?.trim() || r.reportReason || 'Flagged by host for moderation',
+            }
+          : r
+      )
+    );
+    showToast('Review Flagged', 'Sent to Admin Moderation Queue.', 'warning');
+  };
+
+  const moderateReviewByAdmin = (
+    reviewId: string,
+    patch: {
+      hiddenByAdmin?: boolean;
+      reported?: boolean;
+      adminNote?: string;
+      rating?: number;
+      comment?: string;
+      categories?: ReviewCategoryRatings;
+    }
+  ) => {
+    const existing = reviews.find((r) => r.id === reviewId);
+    if (!existing) return;
+    const nextHidden = patch.hiddenByAdmin ?? existing.hiddenByAdmin ?? false;
+    const nextRating = patch.rating ?? existing.rating;
+    const today = new Date().toISOString().slice(0, 10);
+
+    setReviews((prev) =>
+      prev.map((r) =>
+        r.id === reviewId
+          ? {
+              ...r,
+              hiddenByAdmin: nextHidden,
+              reported: patch.reported ?? r.reported,
+              adminNote:
+                patch.adminNote !== undefined ? patch.adminNote.trim() || undefined : r.adminNote,
+              rating: nextRating,
+              comment: patch.comment !== undefined ? patch.comment.trim() || r.comment : r.comment,
+              categories: patch.categories ?? r.categories,
+              updatedAt: patch.comment !== undefined || patch.rating !== undefined ? today : r.updatedAt,
+            }
+          : r
+      )
+    );
+
+    if (!existing.hiddenByAdmin && nextHidden) {
+      adjustApartmentReviewRating(existing.apartmentId, -1, -existing.rating);
+    } else if (existing.hiddenByAdmin && !nextHidden) {
+      adjustApartmentReviewRating(existing.apartmentId, 1, nextRating);
+    } else if (!nextHidden && nextRating !== existing.rating) {
+      adjustApartmentReviewRating(existing.apartmentId, 0, nextRating - existing.rating);
+    }
+    showToast('Admin Moderation Saved', 'Updated review visibility and rating.', 'success');
+  };
+
+  const sendMessage = (
+    conversationId: string,
+    text: string,
+    attachmentLabel?: string,
+    explicitRole?: 'guest' | 'host'
+  ) => {
+    const trimmed = text.trim();
+    if (!trimmed && !attachmentLabel) return;
+    const senderRole: 'guest' | 'host' = explicitRole || (activeRole === 'host' ? 'host' : 'guest');
+    const senderName = currentUser?.name || (senderRole === 'host' ? 'Meera Nair' : 'Aarav Kulkarni');
+    const nowIso = new Date().toISOString();
+
+    setConversations((prev) =>
+      prev.map((c) => {
+        if (c.id !== conversationId) return c;
+        return {
+          ...c,
+          lastMessageAt: nowIso,
+          unreadForGuest: senderRole === 'host' ? c.unreadForGuest + 1 : 0,
+          unreadForHost: senderRole === 'guest' ? c.unreadForHost + 1 : 0,
+          messages: [
+            ...c.messages,
+            {
+              id: `msg_${Date.now()}`,
+              conversationId,
+              senderRole,
+              senderName,
+              text: trimmed || 'Shared an attachment',
+              attachmentLabel,
+              createdAt: nowIso,
+              read: true,
+            },
+          ],
+        };
+      })
+    );
+    if (appMode === 'live') {
+      void roamverlyApi.sendMessage(conversationId, trimmed, attachmentLabel).catch(() => undefined);
+    } else if (senderRole === 'guest') {
+      setTimeout(() => {
+        const replyIso = new Date().toISOString();
+        setConversations((prev) =>
+          prev.map((c) => {
+            if (c.id !== conversationId) return c;
+            return {
+              ...c,
+              lastMessageAt: replyIso,
+              unreadForHost: 0,
+              messages: [
+                ...c.messages,
+                {
+                  id: `msg_reply_${Date.now()}`,
+                  conversationId,
+                  senderRole: 'host',
+                  senderName: c.hostName,
+                  text: `Thanks for your message about ${c.apartmentTitle}! Everything is ready for your stay — let me know if you need anything else.`,
+                  createdAt: replyIso,
+                  read: true,
+                },
+              ],
+            };
+          })
+        );
+      }, 900);
+    }
+  };
+
+  const startConversationWithHost = (apartmentId: string): string => {
+    const myGuestId = currentUser?.id || 'usr_guest_01';
+    const existing = conversations.find(
+      (c) => c.apartmentId === apartmentId && c.guestId === myGuestId
+    );
+    if (existing) return existing.id;
+    const apt = apartments.find((a) => a.id === apartmentId) || apartments[0];
+    const newId = `conv_${Date.now()}`;
+    const newConv: ConversationThread = {
+      id: newId,
+      apartmentId: apt.id,
+      apartmentTitle: apt.title,
+      guestId: myGuestId,
+      guestName: currentUser?.name || 'Aarav Kulkarni',
+      hostId: apt.hostId,
+      hostName: apt.hostName,
+      unreadForGuest: 0,
+      unreadForHost: 0,
+      lastMessageAt: new Date().toISOString(),
+      messages: [
+        {
+          id: `msg_${Date.now()}`,
+          conversationId: newId,
+          senderRole: 'host',
+          senderName: apt.hostName,
+          text: `Welcome to ${apt.title}! Feel free to ask about dates, Wi-Fi speeds, or check-in timings.`,
+          createdAt: new Date().toISOString(),
+          read: true,
+        },
+      ],
+    };
+    setConversations((prev) => [newConv, ...prev]);
+    return newId;
+  };
+
+  const startConversationForBooking = (bookingId: string): string => {
+    const bkg = bookings.find((b) => b.id === bookingId);
+    if (!bkg) return conversations[0]?.id || 'conv_01';
+    const existing = conversations.find(
+      (c) =>
+        (c.bookingReference && c.bookingReference === bkg.reference) ||
+        (c.apartmentId === bkg.apartmentId && c.guestId === bkg.guestId)
+    );
+    if (existing) return existing.id;
+    const newId = `conv_${Date.now()}`;
+    const newConv: ConversationThread = {
+      id: newId,
+      bookingReference: bkg.reference,
+      apartmentId: bkg.apartmentId,
+      apartmentTitle: bkg.apartmentTitle,
+      guestId: bkg.guestId,
+      guestName: bkg.guestName,
+      hostId: bkg.hostId,
+      hostName: bkg.hostName,
+      unreadForGuest: 0,
+      unreadForHost: 0,
+      lastMessageAt: new Date().toISOString(),
+      messages: [
+        {
+          id: `msg_${Date.now()}`,
+          conversationId: newId,
+          senderRole: 'host',
+          senderName: bkg.hostName,
+          text: `Hi ${bkg.guestName}, reaching out regarding your stay (${bkg.reference}) at ${bkg.apartmentTitle}.`,
+          createdAt: new Date().toISOString(),
+          read: true,
+        },
+      ],
+    };
+    setConversations((prev) => [newConv, ...prev]);
+    return newId;
+  };
+
+  const markConversationRead = (conversationId: string, explicitRole?: 'guest' | 'host') => {
+    const role = explicitRole || (activeRole === 'host' ? 'host' : 'guest');
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === conversationId
+          ? {
+              ...c,
+              unreadForGuest: role === 'guest' ? 0 : c.unreadForGuest,
+              unreadForHost: role === 'host' ? 0 : c.unreadForHost,
+            }
+          : c
+      )
+    );
+  };
+
+  const markNotificationRead = (notificationId: string) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n))
+    );
+    if (appMode === 'live') {
+      void roamverlyApi.markNotificationRead(notificationId).catch(() => undefined);
+    }
+  };
+
+  const markAllNotificationsRead = (role: 'guest' | 'host') => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.recipientRole === role ? { ...n, read: true } : n))
+    );
+  };
+
+  const value = useMemo<AppStateContextValue>(
+    () => ({
+      appMode,
+      setAppMode,
+      syncLiveData,
+      requestOtpLive,
+      verifyOtpLive,
+      loginAdminLive,
+      currentUser,
+      activeRole,
+      apartments,
+      bookings,
+      payments,
+      reviews,
+      conversations,
+      notifications,
+      collections,
+      savedIds,
+      quickTemplates,
+      zeroCommissionDemo,
+      setZeroCommissionDemo,
+      hasSeenOnboarding,
+      completeOnboarding,
+      replayOnboarding,
+      activeToast,
+      showToast,
+      dismissToast,
+      scheduleBackgroundTestNotification,
+      loginAsDemoRole,
+      loginWithEmailOtp,
+      logout,
+      resetDemoData,
+      switchRole,
+      becomeHost,
+      updateProfile,
+      updateHostProfile,
+      toggleSaved,
+      addToCollection,
+      removeFromCollection,
+      createCollection,
+      createBooking,
+      simulateRazorpayPayment,
+      requestGuestBookingChange,
+      getCancelRefundPreviewPaise,
+      cancelGuestBooking,
+      submitGuestReview,
+      editGuestReview,
+      deleteGuestReview,
+      toggleListingStatus,
+      saveListing,
+      duplicateListing,
+      deleteListing,
+      toggleUnitStatus,
+      addUnitToApartment,
+      updateUnitDetails,
+      toggleCalendarDayBlock,
+      updateCalendarDay,
+      updateApartmentRates,
+      respondToBookingRequest,
+      assignUnitToBooking,
+      updateBookingRoomKey,
+      shareRoomKeyWithGuest,
+      toggleBookingAutoLifecycle,
+      updateHostBookingDetails,
+      verifyCheckIn,
+      verifyCheckOut,
+      markNoShow,
+      createOfflineWalkInBooking,
+      advanceDemoSettlementClock8h,
+      replyToReview,
+      reportReview,
+      moderateReviewByAdmin,
+      addQuickReplyTemplate,
+      updateQuickReplyTemplate,
+      deleteQuickReplyTemplate,
+      sendHostReachOut,
+      triggerDemoReminder,
+      sendMessage,
+      startConversationWithHost,
+      startConversationForBooking,
+      markConversationRead,
+      markNotificationRead,
+      markAllNotificationsRead,
+    }),
+    [
+      appMode,
+      currentUser,
+      activeRole,
+      apartments,
+      bookings,
+      payments,
+      reviews,
+      conversations,
+      notifications,
+      collections,
+      savedIds,
+      quickTemplates,
+      zeroCommissionDemo,
+      hasSeenOnboarding,
+      activeToast,
+    ]
+  );
+
+  return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
+}
+
+export function useAppState() {
+  const ctx = useContext(AppStateContext);
+  if (!ctx) throw new Error('useAppState must be used inside AppStateProvider');
+  return ctx;
+}
+

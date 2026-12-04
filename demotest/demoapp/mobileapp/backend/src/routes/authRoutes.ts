@@ -1,0 +1,274 @@
+import crypto from 'crypto';
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import { env } from '../config/env';
+import {
+  AppError,
+  requireAuth,
+  signAccessToken,
+  signRefreshToken,
+} from '../middleware/auth';
+import { AuditLogModel } from '../models/Booking';
+import { OtpChallengeModel, SessionModel, UserModel } from '../models/User';
+import { sendEmailViaBrevo } from '../services/emailService';
+
+export const authRouter = Router();
+
+function hashToken(val: string): string {
+  return crypto.createHash('sha256').update(val).digest('hex');
+}
+
+const otpRequestSchema = z.object({
+  email: z.string().email(),
+});
+
+authRouter.post('/otp/request', async (req, res) => {
+  const parsed = otpRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Valid email is required');
+  }
+  const email = parsed.data.email.toLowerCase().trim();
+  const code =
+    env.nodeEnv === 'production'
+      ? String(Math.floor(100000 + Math.random() * 899999))
+      : '123456';
+
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+  await OtpChallengeModel.create({
+    email,
+    codeHash: hashToken(code),
+    expiresAt,
+  });
+
+  const delivery = await sendEmailViaBrevo({
+    toEmail: email,
+    subject: 'Your Roamverly verification code',
+    htmlContent: `<p>Your Roamverly 6-digit login code is <strong>${code}</strong>. It expires in 10 minutes.</p>`,
+  });
+
+  res.json({
+    ok: true,
+    email,
+    expiresInSeconds: 600,
+    deliveredVia: delivery.deliveredVia,
+    ...(env.nodeEnv !== 'production' ? { devOtpHint: code } : {}),
+  });
+});
+
+const otpVerifySchema = z.object({
+  email: z.string().email(),
+  code: z.string().length(6),
+  name: z.string().min(1).optional(),
+  city: z.string().optional(),
+});
+
+authRouter.post('/otp/verify', async (req, res) => {
+  const parsed = otpVerifySchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Valid email and 6-digit code required');
+  }
+  const email = parsed.data.email.toLowerCase().trim();
+  const challenge = await OtpChallengeModel.findOne({
+    email,
+    consumedAt: { $exists: false },
+  }).sort({ createdAt: -1 });
+
+  if (!challenge) {
+    throw new AppError(400, 'OTP_NOT_FOUND', 'No active OTP challenge found');
+  }
+  if (challenge.expiresAt.getTime() <= Date.now()) {
+    throw new AppError(400, 'OTP_EXPIRED', 'OTP has expired. Request a new code.');
+  }
+  if (challenge.codeHash !== hashToken(parsed.data.code)) {
+    challenge.attempts += 1;
+    await challenge.save();
+    throw new AppError(401, 'OTP_INVALID', 'Invalid verification code');
+  }
+
+  challenge.consumedAt = new Date();
+  await challenge.save();
+
+  let user = await UserModel.findOne({ email });
+  if (!user) {
+    const fallbackName =
+      parsed.data.name?.trim() || email.split('@')[0].replace(/[._]/g, ' ');
+    user = await UserModel.create({
+      email,
+      name: fallbackName,
+      city: parsed.data.city?.trim() || 'Bengaluru',
+      roles: ['guest'],
+    });
+  } else if (user.status !== 'active') {
+    throw new AppError(403, 'ACCOUNT_DELETED', 'Account has been deactivated');
+  }
+
+  const accessToken = signAccessToken({
+    userId: String(user._id),
+    email: user.email,
+    roles: user.roles,
+  });
+  const refreshToken = signRefreshToken(String(user._id));
+
+  await SessionModel.create({
+    userId: user._id,
+    refreshTokenHash: hashToken(refreshToken),
+    userAgent: req.headers['user-agent'],
+    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+  });
+
+  res.json({
+    accessToken,
+    refreshToken,
+    user: {
+      id: user._id,
+      email: user.email,
+      name: user.name,
+      phone: user.phone,
+      city: user.city,
+      roles: user.roles,
+    },
+  });
+});
+
+// Provisioned Read-Only Admin Login (Option 1 — never allows public Admin signup)
+authRouter.post('/admin/login', async (req, res) => {
+  const schema = z.object({
+    email: z.string().email(),
+    password: z.string().min(6),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Email and password required');
+  }
+
+  const user = await UserModel.findOne({
+    email: parsed.data.email.toLowerCase().trim(),
+    roles: 'admin',
+    status: 'active',
+  }).select('+passwordHash');
+
+  if (!user || !user.passwordHash) {
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid provisioned Admin credentials');
+  }
+
+  const valid = await bcrypt.compare(parsed.data.password, user.passwordHash);
+  if (!valid) {
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid provisioned Admin credentials');
+  }
+
+  const accessToken = signAccessToken({
+    userId: String(user._id),
+    email: user.email,
+    roles: user.roles,
+  });
+  const refreshToken = signRefreshToken(String(user._id));
+
+  await SessionModel.create({
+    userId: user._id,
+    refreshTokenHash: hashToken(refreshToken),
+    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+  });
+
+  res.json({
+    accessToken,
+    refreshToken,
+    user: {
+      id: user._id,
+      email: user.email,
+      name: user.name,
+      roles: user.roles,
+      readOnlyOption1: true,
+    },
+  });
+});
+
+authRouter.post('/refresh', async (req, res) => {
+  const refreshToken = String(req.body?.refreshToken || '');
+  if (!refreshToken) throw new AppError(400, 'MISSING_TOKEN', 'Refresh token required');
+
+  let decoded: { userId: string };
+  try {
+    decoded = jwt.verify(refreshToken, env.jwtRefreshSecret) as { userId: string };
+  } catch {
+    throw new AppError(401, 'INVALID_REFRESH_TOKEN', 'Refresh token invalid or expired');
+  }
+
+  const session = await SessionModel.findOne({
+    userId: decoded.userId,
+    refreshTokenHash: hashToken(refreshToken),
+    revokedAt: { $exists: false },
+  });
+  if (!session) throw new AppError(401, 'SESSION_REVOKED', 'Session no longer active');
+
+  const user = await UserModel.findById(decoded.userId);
+  if (!user || user.status !== 'active') {
+    throw new AppError(401, 'ACCOUNT_INACTIVE', 'Account inactive');
+  }
+
+  const accessToken = signAccessToken({
+    userId: String(user._id),
+    email: user.email,
+    roles: user.roles,
+  });
+  res.json({ accessToken });
+});
+
+authRouter.post('/logout', requireAuth, async (req, res) => {
+  const refreshToken = String(req.body?.refreshToken || '');
+  if (refreshToken) {
+    await SessionModel.updateOne(
+      { userId: req.auth!.userId, refreshTokenHash: hashToken(refreshToken) },
+      { $set: { revokedAt: new Date() } }
+    );
+  }
+  res.json({ ok: true });
+});
+
+authRouter.get('/me', requireAuth, async (req, res) => {
+  const user = await UserModel.findById(req.auth!.userId).lean();
+  res.json({ user });
+});
+
+authRouter.patch('/me', requireAuth, async (req, res) => {
+  const schema = z.object({
+    name: z.string().min(1).optional(),
+    phone: z.string().optional(),
+    city: z.string().optional(),
+    marketingOptIn: z.boolean().optional(),
+    pushOptIn: z.boolean().optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid profile update');
+
+  const updated = await UserModel.findByIdAndUpdate(
+    req.auth!.userId,
+    { $set: parsed.data },
+    { new: true }
+  ).lean();
+  res.json({ user: updated });
+});
+
+authRouter.delete('/me', requireAuth, async (req, res) => {
+  await UserModel.findByIdAndUpdate(req.auth!.userId, {
+    $set: {
+      status: 'deleted',
+      name: 'Deleted User',
+      phone: '',
+    },
+  });
+  await SessionModel.updateMany(
+    { userId: req.auth!.userId },
+    { $set: { revokedAt: new Date() } }
+  );
+  await AuditLogModel.create({
+    actorUserId: req.auth!.userId,
+    actorRole: req.auth!.roles.join(','),
+    action: 'ACCOUNT_DELETED',
+    entityType: 'User',
+    entityId: req.auth!.userId,
+  });
+  res.json({ ok: true });
+});
+
