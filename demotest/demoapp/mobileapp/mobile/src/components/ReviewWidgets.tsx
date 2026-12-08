@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Image, ScrollView, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useAppState } from '../store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../theme/tokens';
 import { ReviewCategoryRatings, ReviewItem } from '../types/models';
+import { pickAndUploadImage } from '../utils/cloudinary';
 import { Button, Card, InputField } from './UI';
 
 const CATEGORY_DEFS: { key: keyof ReviewCategoryRatings; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -68,11 +70,27 @@ export function ReviewCategorySummary({
   );
 }
 
+export function ReviewPhotosStrip({ photos }: { photos?: string[] }) {
+  if (!photos || photos.length === 0) return null;
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.revPhotosStrip}
+    >
+      {photos.map((uri, idx) => (
+        <Image key={`${uri}_${idx}`} source={{ uri }} style={styles.revPhotoThumb} />
+      ))}
+    </ScrollView>
+  );
+}
+
 export function ReviewFormCard({
   heading,
   initialRating = 5,
   initialCategories,
   initialComment = '',
+  initialPhotos = [],
   submitLabel = 'Publish Review',
   onSubmit,
   onCancel,
@@ -82,11 +100,18 @@ export function ReviewFormCard({
   initialRating?: number;
   initialCategories?: ReviewCategoryRatings;
   initialComment?: string;
+  initialPhotos?: string[];
   submitLabel?: string;
-  onSubmit: (rating: number, comment: string, categories: ReviewCategoryRatings) => void;
+  onSubmit: (
+    rating: number,
+    comment: string,
+    categories: ReviewCategoryRatings,
+    photos?: string[]
+  ) => void;
   onCancel?: () => void;
   extraFooter?: React.ReactNode;
 }) {
+  const { appMode, showToast } = useAppState();
   const [rating, setRating] = useState(initialRating);
   const [categories, setCategories] = useState<ReviewCategoryRatings>(
     initialCategories || {
@@ -97,6 +122,8 @@ export function ReviewFormCard({
     }
   );
   const [comment, setComment] = useState(initialComment);
+  const [photos, setPhotos] = useState<string[]>(initialPhotos);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [error, setError] = useState<string | undefined>();
 
   useEffect(() => {
@@ -110,6 +137,7 @@ export function ReviewFormCard({
       }
     );
     setComment(initialComment);
+    setPhotos(initialPhotos);
     setError(undefined);
   }, [initialRating, initialComment]);
 
@@ -119,7 +147,26 @@ export function ReviewFormCard({
       return;
     }
     setError(undefined);
-    onSubmit(rating, comment.trim(), categories);
+    onSubmit(rating, comment.trim(), categories, photos);
+  };
+
+  const handleAddPhoto = async () => {
+    setUploadingPhoto(true);
+    try {
+      const res = await pickAndUploadImage({
+        folder: 'roamverly/reviews',
+        aspect: [16, 10],
+        appMode,
+      });
+      if (res && !photos.includes(res.url)) {
+        setPhotos((prev) => [...prev, res.url]);
+        showToast('Stay Photo Added', res.fileName, 'success');
+      }
+    } catch (err) {
+      showToast('Upload Failed', err instanceof Error ? err.message : 'Unable to upload photo.', 'danger');
+    } finally {
+      setUploadingPhoto(false);
+    }
   };
 
   return (
@@ -175,6 +222,41 @@ export function ReviewFormCard({
         error={error}
         multiline
       />
+
+      <View style={styles.photoUploadSection}>
+        <View style={styles.photoHeaderRow}>
+          <Text style={styles.photoFieldLabel}>Stay Photos (Optional • Cloudinary)</Text>
+          <TouchableOpacity
+            disabled={uploadingPhoto}
+            onPress={handleAddPhoto}
+            style={styles.addPhotoPill}
+          >
+            <Ionicons name="cloud-upload-outline" size={14} color={BrandColors.deepNavy} />
+            <Text style={styles.addPhotoText}>
+              {uploadingPhoto ? 'Uploading...' : '+ Add Stay Photo'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+        {photos.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.revPhotosStrip}
+          >
+            {photos.map((uri, idx) => (
+              <View key={`${uri}_${idx}`} style={styles.editPhotoWrap}>
+                <Image source={{ uri }} style={styles.revPhotoThumb} />
+                <TouchableOpacity
+                  onPress={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                  style={styles.removePhotoBtn}
+                >
+                  <Ionicons name="close" size={12} color={BrandColors.white} />
+                </TouchableOpacity>
+              </View>
+            ))}
+          </ScrollView>
+        ) : null}
+      </View>
 
       <View style={styles.btnRow}>
         {onCancel ? (
@@ -240,5 +322,48 @@ const styles = StyleSheet.create({
   catEditorLabel: { ...Typography.caption, color: BrandColors.charcoal, fontWeight: '600' },
   miniStarRow: { flexDirection: 'row', gap: 5 },
   btnRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  photoUploadSection: { gap: 8, marginBottom: 4 },
+  photoHeaderRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    rowGap: 6,
+    columnGap: 8,
+  },
+  photoFieldLabel: {
+    ...Typography.caption,
+    color: BrandColors.deepNavy,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  addPhotoPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    flexShrink: 0,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: BrandColors.warmGoldSoft,
+    borderWidth: 1,
+    borderColor: BrandColors.warmGold,
+  },
+  addPhotoText: { fontSize: 11, fontWeight: '700', color: BrandColors.deepNavy },
+  revPhotosStrip: { gap: 8, paddingVertical: 4 },
+  revPhotoThumb: { width: 84, height: 64, borderRadius: Radii.sm },
+  editPhotoWrap: { position: 'relative' },
+  removePhotoBtn: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(20,33,61,0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });
 

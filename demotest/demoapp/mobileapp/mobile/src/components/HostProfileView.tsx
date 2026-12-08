@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, Image, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -114,9 +114,13 @@ export function HostProfileView({
       <View style={styles.wrap}>
         <Card style={styles.heroCard}>
           <View style={styles.heroTop}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{initials}</Text>
-            </View>
+            {isMyHostProfile && currentUser?.avatarUrl ? (
+              <Image source={{ uri: currentUser.avatarUrl }} style={styles.avatarImg} />
+            ) : (
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>{initials}</Text>
+              </View>
+            )}
             <View style={{ flex: 1 }}>
               <Badge
                 label="IDENTITY & PAYOUT VERIFIED"
@@ -260,6 +264,7 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  avatarImg: { width: 62, height: 62, borderRadius: 31 },
   avatar: {
     width: 62,
     height: 62,

@@ -12,7 +12,7 @@ import {
   ScreenWrapper,
   StatusBanner,
 } from '../../src/components/UI';
-import { ReviewCategorySummary } from '../../src/components/ReviewWidgets';
+import { ReviewCategorySummary, ReviewPhotosStrip } from '../../src/components/ReviewWidgets';
 import { useAppState } from '../../src/store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../src/theme/tokens';
 
@@ -142,6 +142,7 @@ export default function HostReviewsScreen() {
                 </View>
 
                 <Text style={styles.body}>{rev.comment}</Text>
+                <ReviewPhotosStrip photos={rev.photos} />
 
                 {rev.categories ? (
                   <Text style={styles.catLine}>

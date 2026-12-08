@@ -104,6 +104,7 @@ export interface ApartmentUnit {
   status: 'active' | 'maintenance';
   unitLabel?: string;
   nightlyRatePaise?: number;
+  photos?: string[];
   calendarOverrides?: Record<string, CalendarOverride>;
   checkInGuide?: {
     accessMethod?: AccessMethod;
@@ -228,6 +229,7 @@ export interface BookingRecord {
   keySharedAt?: string;
   escrowHolder?: 'admin_account' | 'released_to_host';
   createdAt: string;
+  arrivalPhotoUrl?: string;
   reviewed: boolean;
 }
 
@@ -276,6 +278,7 @@ export interface ReviewItem {
   rating: number;
   categories?: ReviewCategoryRatings;
   comment: string;
+  photos?: string[];
   createdAt: string;
   updatedAt?: string;
   hostReply?: string;

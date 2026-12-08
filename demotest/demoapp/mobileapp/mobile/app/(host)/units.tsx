@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Image, ScrollView, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import {
   AppHeader,
   Badge,
@@ -15,16 +16,19 @@ import { useAppState } from '../../src/store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../src/theme/tokens';
 import { AccessMethod, ApartmentListing, ApartmentUnit } from '../../src/types/models';
 import { ACCESS_METHODS, resolveUnitGuide } from '../../src/utils/checkIn';
+import { pickAndUploadImage } from '../../src/utils/cloudinary';
 import { formatInrFromPaise, getUnitBaseNightlyRatePaise } from '../../src/utils/format';
 
 export default function HostUnitsScreen() {
   const {
+    appMode,
     apartments,
     bookings,
     currentUser,
     toggleUnitStatus,
     addUnitToApartment,
     updateUnitDetails,
+    showToast,
   } = useAppState();
   const hostId = currentUser?.hostProfile?.id || 'host_01';
   const myListings = apartments.filter((a) => a.hostId === hostId);
@@ -43,6 +47,8 @@ export default function HostUnitsScreen() {
   const [editWifiName, setEditWifiName] = useState('');
   const [editWifiPass, setEditWifiPass] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [editUnitPhotos, setEditUnitPhotos] = useState<string[]>([]);
+  const [uploadingUnitPhoto, setUploadingUnitPhoto] = useState(false);
 
   const [notice, setNotice] = useState<string | undefined>();
 
@@ -62,6 +68,7 @@ export default function HostUnitsScreen() {
     setEditWifiName(u.checkInGuide?.wifiName || guide.wifiName);
     setEditWifiPass(u.checkInGuide?.wifiPassword || guide.wifiPassword);
     setEditNotes(u.checkInGuide?.arrivalNotes || guide.arrivalNotes);
+    setEditUnitPhotos(u.photos || []);
   };
 
   return (
@@ -163,6 +170,21 @@ export default function HostUnitsScreen() {
                         <Text style={styles.unitBlockLine}>
                           • {unitBlockedCount} unit-specific blocked date(s) in Calendar
                         </Text>
+                      ) : null}
+                      {u.photos && u.photos.length > 0 ? (
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={{ gap: 6, marginTop: 6 }}
+                        >
+                          {u.photos.map((uri, idx) => (
+                            <Image
+                              key={`${uri}_${idx}`}
+                              source={{ uri }}
+                              style={{ width: 68, height: 50, borderRadius: 6 }}
+                            />
+                          ))}
+                        </ScrollView>
                       ) : null}
                     </View>
 
@@ -290,6 +312,68 @@ export default function HostUnitsScreen() {
                           onChangeText={setEditNotes}
                           multiline
                         />
+                        <View style={{ marginBottom: 10, gap: 6 }}>
+                          <Text style={styles.chipLabel}>
+                            Unit Room Photos ({editUnitPhotos.length}) • Cloudinary
+                          </Text>
+                          {editUnitPhotos.length > 0 ? (
+                            <ScrollView
+                              horizontal
+                              showsHorizontalScrollIndicator={false}
+                              contentContainerStyle={{ gap: 8 }}
+                            >
+                              {editUnitPhotos.map((uri, idx) => (
+                                <View key={`${uri}_${idx}`} style={{ position: 'relative' }}>
+                                  <Image
+                                    source={{ uri }}
+                                    style={{ width: 78, height: 58, borderRadius: 8 }}
+                                  />
+                                  <TouchableOpacity
+                                    onPress={() =>
+                                      setEditUnitPhotos((prev) => prev.filter((_, i) => i !== idx))
+                                    }
+                                    style={styles.removeUnitPhotoBtn}
+                                  >
+                                    <Ionicons name="close" size={11} color={BrandColors.white} />
+                                  </TouchableOpacity>
+                                </View>
+                              ))}
+                            </ScrollView>
+                          ) : null}
+                          <Button
+                            title={
+                              uploadingUnitPhoto
+                                ? 'Uploading Unit Photo...'
+                                : 'Upload Unit Photo (Cloudinary)'
+                            }
+                            variant="outline"
+                            size="sm"
+                            icon="cloud-upload-outline"
+                            loading={uploadingUnitPhoto}
+                            onPress={async () => {
+                              setUploadingUnitPhoto(true);
+                              try {
+                                const res = await pickAndUploadImage({
+                                  folder: 'roamverly/units',
+                                  aspect: [16, 10],
+                                  appMode,
+                                });
+                                if (res && !editUnitPhotos.includes(res.url)) {
+                                  setEditUnitPhotos((prev) => [...prev, res.url]);
+                                  showToast('Unit Photo Added', res.fileName, 'success');
+                                }
+                              } catch (err) {
+                                showToast(
+                                  'Upload Failed',
+                                  err instanceof Error ? err.message : 'Unable to upload photo.',
+                                  'danger'
+                                );
+                              } finally {
+                                setUploadingUnitPhoto(false);
+                              }
+                            }}
+                          />
+                        </View>
                         <Button
                           title="Save Unit Customization"
                           variant="gold"
@@ -301,6 +385,7 @@ export default function HostUnitsScreen() {
                               floor: editFloor,
                               unitLabel: editLabel,
                               nightlyRatePaise: parsedRate > 0 ? parsedRate * 100 : null,
+                              photos: editUnitPhotos,
                               checkInGuide: {
                                 accessMethod: editMethod,
                                 accessCode: editAccessCode.trim() || apt.checkInGuide.accessCode,
@@ -388,5 +473,16 @@ const styles = StyleSheet.create({
   methodChipActive: { backgroundColor: BrandColors.deepNavy, borderColor: BrandColors.deepNavy },
   methodChipText: { fontSize: 11, fontWeight: '700', color: BrandColors.deepNavy },
   methodChipTextActive: { color: BrandColors.white },
+  removeUnitPhotoBtn: {
+    position: 'absolute',
+    top: 3,
+    right: 3,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(20,33,61,0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });
 

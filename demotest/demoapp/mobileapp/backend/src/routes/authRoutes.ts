@@ -291,13 +291,34 @@ authRouter.patch('/me', requireAuth, async (req, res) => {
     avatarUrl: z.string().optional(),
     marketingOptIn: z.boolean().optional(),
     pushOptIn: z.boolean().optional(),
+    kycVerification: z
+      .object({
+        idType: z.enum(['Aadhaar', 'Passport', 'Driving License']),
+        idNumberMasked: z.string(),
+        documentFileName: z.string().optional(),
+        documentUrl: z.string().optional(),
+        selfieVerified: z.boolean(),
+        status: z.enum(['verified', 'pending']),
+        verifiedAt: z.string().optional(),
+      })
+      .optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid profile update');
 
+  const updateSet: Record<string, unknown> = { ...parsed.data };
+  if (parsed.data.kycVerification) {
+    updateSet.kycVerification = {
+      ...parsed.data.kycVerification,
+      verifiedAt: parsed.data.kycVerification.verifiedAt
+        ? new Date(parsed.data.kycVerification.verifiedAt)
+        : new Date(),
+    };
+  }
+
   const updated = await UserModel.findByIdAndUpdate(
     req.auth!.userId,
-    { $set: parsed.data },
+    { $set: updateSet },
     { new: true }
   ).lean();
   const hostProfile = await HostProfileModel.findOne({ userId: req.auth!.userId }).lean();

@@ -11,7 +11,7 @@ import {
   ScreenWrapper,
   StatusBanner,
 } from '../../src/components/UI';
-import { ReviewFormCard } from '../../src/components/ReviewWidgets';
+import { ReviewFormCard, ReviewPhotosStrip } from '../../src/components/ReviewWidgets';
 import { useAppState } from '../../src/store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../src/theme/tokens';
 import { formatShortDate } from '../../src/utils/format';
@@ -92,8 +92,8 @@ export default function GuestMyReviewsScreen() {
                   heading={`Rate ${b.apartmentTitle}`}
                   submitLabel="Publish Review"
                   onCancel={() => setAddingBookingId(null)}
-                  onSubmit={(r, c, cats) => {
-                    submitGuestReview(b.id, r, c, cats);
+                  onSubmit={(r, c, cats, photos) => {
+                    submitGuestReview(b.id, r, c, cats, photos);
                     setAddingBookingId(null);
                     setNotice(`Published ${r}★ review for ${b.apartmentTitle}.`);
                   }}
@@ -145,10 +145,11 @@ export default function GuestMyReviewsScreen() {
                     initialRating={rev.rating}
                     initialCategories={rev.categories}
                     initialComment={rev.comment}
+                    initialPhotos={rev.photos}
                     submitLabel="Save Review Edits"
                     onCancel={() => setEditingReviewId(null)}
-                    onSubmit={(r, c, cats) => {
-                      editGuestReview(rev.id, r, c, cats);
+                    onSubmit={(r, c, cats, photos) => {
+                      editGuestReview(rev.id, r, c, cats, photos);
                       setEditingReviewId(null);
                       setNotice('Updated your published review.');
                     }}
@@ -181,6 +182,7 @@ export default function GuestMyReviewsScreen() {
                     />
                   ) : null}
                   <Text style={styles.body}>{rev.comment}</Text>
+                  <ReviewPhotosStrip photos={rev.photos} />
                   {rev.categories ? (
                     <Text style={styles.catLine}>
                       Cleanliness {rev.categories.cleanliness}★ • Key/Check-in {rev.categories.checkIn}★

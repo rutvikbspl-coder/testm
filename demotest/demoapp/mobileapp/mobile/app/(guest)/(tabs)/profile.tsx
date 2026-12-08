@@ -31,6 +31,7 @@ export default function GuestProfileScreen() {
     showToast,
   } = useAppState();
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingKyc, setUploadingKyc] = useState(false);
   const myReviewCount = reviews.filter((r) => r.guestId === currentUser?.id).length;
   const pendingReviewCount = bookings.filter(
     (b) =>
@@ -153,6 +154,80 @@ export default function GuestProfileScreen() {
               />
             </View>
           ) : null}
+        </Card>
+
+        <Card style={{ gap: 8 }}>
+          <View style={styles.profileRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardHeading}>Guest KYC & ID Document (Cloudinary)</Text>
+              <Text style={styles.supportText}>
+                {currentUser?.kycVerification
+                  ? `${currentUser.kycVerification.idType}: ${currentUser.kycVerification.idNumberMasked} • ${
+                      currentUser.kycVerification.documentUrl ? 'Photo on Cloudinary ✓' : 'Verified'
+                    }`
+                  : 'Upload your Aadhaar, Passport, or Driving License photo for faster check-in.'}
+              </Text>
+            </View>
+            <Badge
+              label={currentUser?.kycVerification?.status === 'verified' ? 'Verified' : 'Upload'}
+              bg={
+                currentUser?.kycVerification?.status === 'verified'
+                  ? SemanticColors.successSoft
+                  : BrandColors.warmGoldSoft
+              }
+              fg={
+                currentUser?.kycVerification?.status === 'verified'
+                  ? SemanticColors.success
+                  : BrandColors.warmGoldDark
+              }
+            />
+          </View>
+          {currentUser?.kycVerification?.documentUrl ? (
+            <Image
+              source={{ uri: currentUser.kycVerification.documentUrl }}
+              style={{ width: '100%', height: 120, borderRadius: Radii.md }}
+            />
+          ) : null}
+          <Button
+            title={
+              uploadingKyc
+                ? 'Uploading ID to Cloudinary...'
+                : currentUser?.kycVerification?.documentUrl
+                ? 'Update KYC ID Photo (Cloudinary)'
+                : 'Upload KYC ID Photo (Cloudinary)'
+            }
+            size="sm"
+            variant="outline"
+            icon="cloud-upload-outline"
+            loading={uploadingKyc}
+            onPress={async () => {
+              setUploadingKyc(true);
+              try {
+                const uploaded = await pickAndUploadImage({
+                  folder: 'roamverly/kyc',
+                  appMode,
+                });
+                if (uploaded) {
+                  updateProfile({
+                    kycVerification: {
+                      idType: currentUser?.kycVerification?.idType || 'Aadhaar',
+                      idNumberMasked: currentUser?.kycVerification?.idNumberMasked || 'XXXX-XXXX-7732',
+                      documentFileName: uploaded.fileName,
+                      documentUrl: uploaded.url,
+                      selfieVerified: true,
+                      status: 'verified',
+                      verifiedAt: new Date().toISOString(),
+                    },
+                  });
+                  setNotice('KYC ID document uploaded to Cloudinary.');
+                }
+              } catch (err) {
+                showToast('Upload Failed', err instanceof Error ? err.message : 'Unable to upload ID.', 'danger');
+              } finally {
+                setUploadingKyc(false);
+              }
+            }}
+          />
         </Card>
 
         <Card style={styles.hostCtaCard}>

@@ -14,12 +14,15 @@ import {
 import { ListingImage } from '../../../src/components/ListingImage';
 import { useAppState } from '../../../src/store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../../src/theme/tokens';
+import { pickAndUploadImage } from '../../../src/utils/cloudinary';
 import { formatInrFromPaise } from '../../../src/utils/format';
 
 export default function HostListingsScreen() {
   const {
+    appMode,
     apartments,
     currentUser,
+    saveListing,
     toggleListingStatus,
     duplicateListing,
     deleteListing,
@@ -28,6 +31,7 @@ export default function HostListingsScreen() {
   } = useAppState();
   const [notice, setNotice] = useState<{ tone: 'success' | 'warning'; text: string } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [uploadingAptId, setUploadingAptId] = useState<string | null>(null);
 
   const hostId = currentUser?.hostProfile?.id || 'host_01';
   const myListings = apartments.filter((a) => a.hostId === hostId);
@@ -104,7 +108,7 @@ export default function HostListingsScreen() {
                     {apt.title}
                   </Text>
                   <Text style={styles.sub}>
-                    {apt.city} • {apt.units.length} unit(s) • {apt.amenities.length} amenities •{' '}
+                    {apt.city} • {apt.units.length} unit(s) • {apt.galleryImages.length} photo(s) •{' '}
                     {apt.instantBook ? 'Instant' : 'Request'}
                   </Text>
                 </View>
@@ -151,12 +155,46 @@ export default function HostListingsScreen() {
 
               <View style={styles.quickLinks}>
                 <TouchableOpacity
+                  disabled={uploadingAptId === apt.id}
+                  onPress={async () => {
+                    setUploadingAptId(apt.id);
+                    try {
+                      const uploaded = await pickAndUploadImage({
+                        folder: 'roamverly/properties',
+                        aspect: [16, 10],
+                        appMode,
+                      });
+                      if (uploaded) {
+                        saveListing({
+                          id: apt.id,
+                          galleryImages: [uploaded.url, ...apt.galleryImages],
+                        });
+                        setNotice({
+                          tone: 'success',
+                          text: `Added Cloudinary cover photo to "${apt.title}".`,
+                        });
+                      }
+                    } catch (err) {
+                      setNotice({
+                        tone: 'warning',
+                        text: err instanceof Error ? err.message : 'Unable to upload photo.',
+                      });
+                    } finally {
+                      setUploadingAptId(null);
+                    }
+                  }}
+                >
+                  <Text style={styles.linkText}>
+                    {uploadingAptId === apt.id ? 'Uploading...' : '+ Upload Photo'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
                   onPress={() => {
                     switchRole('guest');
                     router.push({ pathname: '/(guest)/listing/[id]', params: { id: apt.id } });
                   }}
                 >
-                  <Text style={styles.linkText}>Preview as Guest →</Text>
+                  <Text style={styles.linkText}>Preview →</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={() => {
@@ -226,7 +264,11 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 8 },
   quickLinks: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
+    alignItems: 'center',
+    rowGap: 8,
+    columnGap: 12,
     paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: SemanticColors.border,

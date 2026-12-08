@@ -11,7 +11,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ListingImage } from '../../../src/components/ListingImage';
 import { StayDateRangePicker } from '../../../src/components/StayDateRangePicker';
-import { ReviewCategorySummary, ReviewFormCard } from '../../../src/components/ReviewWidgets';
+import { ReviewCategorySummary, ReviewFormCard, ReviewPhotosStrip } from '../../../src/components/ReviewWidgets';
 import {
   AppHeader,
   Badge,
@@ -709,10 +709,11 @@ export default function GuestListingDetailScreen() {
                     initialRating={rev.rating}
                     initialCategories={rev.categories}
                     initialComment={rev.comment}
+                    initialPhotos={rev.photos}
                     submitLabel="Save Edits"
                     onCancel={() => setEditingReviewId(null)}
-                    onSubmit={(r, c, cats) => {
-                      editGuestReview(rev.id, r, c, cats);
+                    onSubmit={(r, c, cats, photos) => {
+                      editGuestReview(rev.id, r, c, cats, photos);
                       setEditingReviewId(null);
                     }}
                   />
@@ -736,6 +737,7 @@ export default function GuestListingDetailScreen() {
                   <Text style={styles.reviewRating}>{'★'.repeat(rev.rating)}</Text>
                 </View>
                 <Text style={styles.reviewBody}>{rev.comment}</Text>
+                <ReviewPhotosStrip photos={rev.photos} />
                 {rev.categories ? (
                   <Text style={styles.reviewMeta}>
                     Cleanliness {rev.categories.cleanliness}★ • Key/Check-in {rev.categories.checkIn}★

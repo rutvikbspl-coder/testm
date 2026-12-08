@@ -171,7 +171,7 @@ interface AppStateContextValue {
       firstListing?: Partial<ApartmentListing> & { unitCount?: number };
     }
   ) => void;
-  updateProfile: (patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'avatarUrl' | 'marketingOptIn' | 'pushOptIn'>>) => void;
+  updateProfile: (patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'avatarUrl' | 'marketingOptIn' | 'pushOptIn' | 'kycVerification'>>) => void;
   updateHostProfile: (patch: Partial<Pick<HostProfile, 'businessName' | 'bio' | 'address' | 'payoutBankLabel'>>) => void;
 
   // Guest interactions
@@ -201,15 +201,18 @@ interface AppStateContextValue {
     bookingId: string,
     rating: number,
     comment: string,
-    categories?: ReviewCategoryRatings
+    categories?: ReviewCategoryRatings,
+    photos?: string[]
   ) => void;
   editGuestReview: (
     reviewId: string,
     rating: number,
     comment: string,
-    categories?: ReviewCategoryRatings
+    categories?: ReviewCategoryRatings,
+    photos?: string[]
   ) => void;
   deleteGuestReview: (reviewId: string) => void;
+  attachGuestBookingPhoto: (bookingId: string, photoUrl: string) => void;
 
   // Host interactions
   toggleListingStatus: (apartmentId: string) => { ok: boolean; reason?: string };
@@ -227,6 +230,7 @@ interface AppStateContextValue {
       unitLabel?: string;
       status?: 'active' | 'maintenance';
       nightlyRatePaise?: number | null;
+      photos?: string[];
       checkInGuide?: {
         accessMethod?: AccessMethod;
         accessCode?: string;
@@ -1031,7 +1035,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateProfile = (
-    patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'avatarUrl' | 'marketingOptIn' | 'pushOptIn'>>
+    patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'avatarUrl' | 'marketingOptIn' | 'pushOptIn' | 'kycVerification'>>
   ) => {
     setCurrentUser((prev) => (prev ? { ...prev, ...patch } : prev));
     if (appMode === 'live') {
@@ -1676,7 +1680,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     bookingId: string,
     rating: number,
     comment: string,
-    categories?: ReviewCategoryRatings
+    categories?: ReviewCategoryRatings,
+    photos?: string[]
   ) => {
     const target = bookings.find((b) => b.id === bookingId);
     if (!target) return;
@@ -1701,6 +1706,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         wifiAndAccuracy: rating,
       },
       comment: comment.trim(),
+      photos: photos && photos.length > 0 ? photos : undefined,
       createdAt: new Date().toISOString().slice(0, 10),
     };
     setReviews((prev) => [newRev, ...prev]);
@@ -1713,7 +1719,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     reviewId: string,
     rating: number,
     comment: string,
-    categories?: ReviewCategoryRatings
+    categories?: ReviewCategoryRatings,
+    photos?: string[]
   ) => {
     const existing = reviews.find((r) => r.id === reviewId);
     if (!existing) return;
@@ -1726,6 +1733,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
               rating,
               comment: comment.trim(),
               categories: categories || r.categories,
+              photos: photos !== undefined ? photos : r.photos,
               updatedAt: today,
             }
           : r
@@ -1735,6 +1743,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       adjustApartmentReviewRating(existing.apartmentId, 0, rating - existing.rating);
     }
     showToast('Review Updated', `Saved your ${rating}★ review edits.`, 'success');
+  };
+
+  const attachGuestBookingPhoto = (bookingId: string, photoUrl: string) => {
+    setBookings((prev) =>
+      prev.map((b) => (b.id === bookingId ? { ...b, arrivalPhotoUrl: photoUrl } : b))
+    );
+    showToast('Arrival Photo Attached', 'Uploaded stay photo saved to your booking.', 'success');
   };
 
   const deleteGuestReview = (reviewId: string) => {
@@ -1783,6 +1798,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           return updated;
         })
       );
+      if (appMode === 'live' && !currentUser?.isDemo && /^[a-f\d]{24}$/i.test(listing.id)) {
+        void roamverlyApi.updateHostApartment(listing.id, listing).catch(() => undefined);
+      }
       showToast('Listing Saved', 'Your custom apartment updates are live.', 'success');
       return updated || apartments[0];
     }
@@ -1859,6 +1877,32 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     };
     newApt.units[0].apartmentId = newApt.id;
     setApartments((prev) => [newApt, ...prev]);
+    if (appMode === 'live' && !currentUser?.isDemo) {
+      void roamverlyApi
+        .createHostApartment({
+          title: newApt.title,
+          subtitle: newApt.subtitle,
+          category: newApt.category,
+          city: newApt.city,
+          neighborhood: newApt.neighborhood,
+          address: newApt.address,
+          buildingName: newApt.buildingName,
+          unitCategoryLabel: newApt.unitCategoryLabel,
+          nightlyRatePaise: newApt.nightlyRatePaise,
+          weekendRatePaise: newApt.weekendRatePaise,
+          cleaningFeePaise: newApt.cleaningFeePaise,
+          maxGuests: newApt.maxGuests,
+          bedrooms: newApt.bedrooms,
+          bathrooms: newApt.bathrooms,
+          rooms: newApt.rooms,
+          instantBook: newApt.instantBook,
+          cancellationPolicy: newApt.cancellationPolicy,
+          amenities: newApt.amenities,
+          galleryImages: newApt.galleryImages,
+          unitCodes: newApt.units.map((u) => u.unitCode),
+        })
+        .catch(() => undefined);
+    }
     showToast('Listing Published', `"${newApt.title}" is live for guests.`, 'success');
     return newApt;
   };
@@ -1938,6 +1982,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       unitLabel?: string;
       status?: 'active' | 'maintenance';
       nightlyRatePaise?: number | null;
+      photos?: string[];
       checkInGuide?: {
         accessMethod?: AccessMethod;
         accessCode?: string;
@@ -1969,6 +2014,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
                     ? patch.nightlyRatePaise
                     : undefined
                   : u.nightlyRatePaise,
+              photos: patch.photos !== undefined ? patch.photos : u.photos,
               checkInGuide: patch.checkInGuide
                 ? {
                     ...u.checkInGuide,
@@ -3227,6 +3273,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       submitGuestReview,
       editGuestReview,
       deleteGuestReview,
+      attachGuestBookingPhoto,
       toggleListingStatus,
       saveListing,
       duplicateListing,

@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StayDateRangePicker } from '../../../src/components/StayDateRangePicker';
-import { ReviewFormCard } from '../../../src/components/ReviewWidgets';
+import { ReviewFormCard, ReviewPhotosStrip } from '../../../src/components/ReviewWidgets';
+import { pickAndUploadImage } from '../../../src/utils/cloudinary';
 import {
   AppHeader,
   Badge,
@@ -46,6 +47,7 @@ export default function GuestBookingDetailScreen() {
     submitGuestReview,
     editGuestReview,
     deleteGuestReview,
+    attachGuestBookingPhoto,
     startConversationForBooking,
     respondToBookingRequest,
     verifyCheckIn,
@@ -65,6 +67,7 @@ export default function GuestBookingDetailScreen() {
   const [notice, setNotice] = useState<string | undefined>();
   const [showSecrets, setShowSecrets] = useState(true);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
+  const [uploadingArrivalPhoto, setUploadingArrivalPhoto] = useState(false);
 
   const handleCopy = async (label: string, value: string) => {
     const ok = await copyToClipboard(value);
@@ -217,6 +220,45 @@ export default function GuestBookingDetailScreen() {
                 }}
               />
             ) : null}
+            <View style={{ marginTop: 4, gap: 8 }}>
+              {booking.arrivalPhotoUrl ? (
+                <Image
+                  source={{ uri: booking.arrivalPhotoUrl }}
+                  style={{ width: '100%', height: 140, borderRadius: Radii.md }}
+                />
+              ) : null}
+              <Button
+                title={
+                  uploadingArrivalPhoto
+                    ? 'Uploading to Cloudinary...'
+                    : booking.arrivalPhotoUrl
+                    ? 'Update Arrival / Stay Photo (Cloudinary)'
+                    : 'Upload Arrival / Stay Photo (Cloudinary)'
+                }
+                variant="outline"
+                size="sm"
+                icon="camera-outline"
+                loading={uploadingArrivalPhoto}
+                onPress={async () => {
+                  setUploadingArrivalPhoto(true);
+                  try {
+                    const res = await pickAndUploadImage({
+                      folder: 'roamverly/stay-arrivals',
+                      aspect: [16, 10],
+                      appMode,
+                    });
+                    if (res) {
+                      attachGuestBookingPhoto(booking.id, res.url);
+                      setNotice('Uploaded arrival photo via Cloudinary.');
+                    }
+                  } catch (err) {
+                    showToast('Upload Failed', err instanceof Error ? err.message : 'Unable to upload photo.', 'danger');
+                  } finally {
+                    setUploadingArrivalPhoto(false);
+                  }
+                }}
+              />
+            </View>
           </Card>
         ) : null}
 
@@ -463,8 +505,8 @@ export default function GuestBookingDetailScreen() {
           <ReviewFormCard
             heading="Rate Your Completed Stay"
             submitLabel="Publish Stay Review"
-            onSubmit={(nextRating, nextComment, nextCategories) => {
-              submitGuestReview(booking.id, nextRating, nextComment, nextCategories);
+            onSubmit={(nextRating, nextComment, nextCategories, photos) => {
+              submitGuestReview(booking.id, nextRating, nextComment, nextCategories, photos);
               setNotice('Thank you! Your review has been published to the listing.');
             }}
           />
@@ -475,10 +517,11 @@ export default function GuestBookingDetailScreen() {
               initialRating={existingReview.rating}
               initialCategories={existingReview.categories}
               initialComment={existingReview.comment}
+              initialPhotos={existingReview.photos}
               submitLabel="Save Review Edits"
               onCancel={() => setEditingReview(false)}
-              onSubmit={(nextRating, nextComment, nextCategories) => {
-                editGuestReview(existingReview.id, nextRating, nextComment, nextCategories);
+              onSubmit={(nextRating, nextComment, nextCategories, photos) => {
+                editGuestReview(existingReview.id, nextRating, nextComment, nextCategories, photos);
                 setEditingReview(false);
                 setNotice('Updated your published stay review.');
               }}
@@ -490,6 +533,7 @@ export default function GuestBookingDetailScreen() {
                 <Text style={styles.reviewStars}>{'★'.repeat(existingReview.rating)}</Text>
               </View>
               <Text style={styles.reviewBody}>{existingReview.comment}</Text>
+              <ReviewPhotosStrip photos={existingReview.photos} />
               {existingReview.categories ? (
                 <Text style={styles.reviewCats}>
                   Cleanliness {existingReview.categories.cleanliness}★ • Check-in{' '}
