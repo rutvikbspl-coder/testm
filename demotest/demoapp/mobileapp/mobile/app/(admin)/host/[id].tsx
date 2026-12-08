@@ -1,0 +1,265 @@
+import React, { useMemo } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  AppHeader,
+  Badge,
+  Card,
+  DemoBanner,
+  Divider,
+  ScreenWrapper,
+} from '../../../src/components/UI';
+import { ListingImage } from '../../../src/components/ListingImage';
+import { useAppState } from '../../../src/store/AppStateContext';
+import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../../src/theme/tokens';
+import { buildAdminHostsList } from '../../../src/utils/adminHosts';
+import {
+  formatDateTime,
+  formatInrFromPaise,
+  getPaymentStatusMeta,
+  getSettlementStatusMeta,
+} from '../../../src/utils/format';
+
+export default function AdminHostProfileDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { apartments, bookings, payments, reviews, currentUser, logout } = useAppState();
+
+  const hosts = useMemo(
+    () =>
+      buildAdminHostsList({
+        apartments,
+        bookings,
+        payments,
+        reviews,
+        currentUser,
+      }),
+    [apartments, bookings, payments, reviews, currentUser]
+  );
+
+  const host = hosts.find((h) => h.hostId === id);
+
+  if (!host) {
+    return (
+      <ScreenWrapper padded={false}>
+        <AppHeader title="Host Profile" onBack={() => router.back()} />
+        <View style={{ padding: 20 }}>
+          <Text style={styles.emptyText}>Host profile not found.</Text>
+        </View>
+      </ScreenWrapper>
+    );
+  }
+
+  return (
+    <ScreenWrapper padded={false}>
+      <DemoBanner
+        roleLabel="ADMIN • HOST AUDIT (READ-ONLY)"
+        note="KYC, Route payout & escrow breakdown — no mutations"
+        onSwitchRole={() => {
+          logout();
+          router.replace('/(auth)/welcome');
+        }}
+      />
+      <AppHeader
+        title={host.hostName}
+        subtitle={`${host.businessName} • ${host.hostId}`}
+        onBack={() => router.back()}
+      />
+
+      <View style={styles.wrap}>
+        <Card style={styles.heroCard}>
+          <View style={styles.heroRow}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{host.initials}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Badge
+                label={
+                  host.verificationStatus === 'verified'
+                    ? 'KYC & ROUTE VERIFIED'
+                    : 'PENDING VERIFICATION'
+                }
+                icon="shield-checkmark-outline"
+                bg="rgba(233,162,59,0.22)"
+                fg={BrandColors.warmGold}
+              />
+              <Text style={styles.heroName}>{host.hostName}</Text>
+              <Text style={styles.heroBiz}>{host.businessName}</Text>
+              <Text style={styles.heroMeta}>
+                ★ {host.rating.toFixed(2)} ({host.reviewCount} reviews) • {host.responseRate}% response • Joined {host.joinedYear}
+              </Text>
+            </View>
+          </View>
+          <Text style={styles.heroBio}>{host.bio}</Text>
+        </Card>
+
+        <Card style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>Host Identity & Contact (Admin Audit)</Text>
+          <Row label="Host ID" value={host.hostId} />
+          <Row label="Email" value={host.contactEmail} />
+          <Row label="Phone" value={host.contactPhone} />
+          <Row label="Primary Address" value={host.address} />
+        </Card>
+
+        <Card style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>KYC Documents & Payout Route</Text>
+          <Row label="Aadhaar Last 4" value={`XXXX-XXXX-${host.aadhaarLast4}`} />
+          <Row label="PAN Number" value={host.panNumber} />
+          {host.gstin ? <Row label="GSTIN" value={host.gstin} /> : null}
+          <Row label="Property Proof" value={host.propertyDocName} />
+          <Row label="Route Account ID" value={host.routeAccountId} />
+          <Row label="Payout Bank" value={host.payoutBankLabel} />
+          <Row label="IFSC / Account" value={`${host.ifscCode} • ${host.accountNumberMasked}`} />
+          <Row label="Payout Ready" value={host.payoutReady ? 'Active (Auto +8h)' : 'Pending'} />
+        </Card>
+
+        <Card style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>Escrow & Booking Ledger Summary</Text>
+          <Row label="Total Bookings" value={`${host.bookings.length} (${host.activeStaysCount} checked in)`} />
+          <Row label="Gross Captured" value={formatInrFromPaise(host.grossCapturedPaise)} />
+          <Row label="Commission Retained" value={formatInrFromPaise(host.commissionPaise)} />
+          <Row label="Held in Admin Escrow (8h)" value={formatInrFromPaise(host.heldEscrowGrossPaise)} />
+          <Row label="Settled Net to Host" value={formatInrFromPaise(host.settledNetPaise)} />
+        </Card>
+
+        <Card style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>Properties & Units ({host.listings.length})</Text>
+          {host.listings.length === 0 ? (
+            <Text style={styles.emptyText}>No apartments listed by this host yet.</Text>
+          ) : (
+            host.listings.map((apt, idx) => (
+              <View key={apt.id} style={idx > 0 ? styles.listingBorder : styles.listingRow}>
+                <ListingImage uri={apt.galleryImages[0]} style={styles.thumb} label={apt.city} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.aptTitle}>{apt.title}</Text>
+                  <Text style={styles.aptMeta}>
+                    {apt.neighborhood}, {apt.city} • {formatInrFromPaise(apt.nightlyRatePaise)}/nt
+                  </Text>
+                  <Text style={styles.aptMeta}>
+                    {apt.units.length} unit(s) • Status: {apt.status.toUpperCase()} • ★ {apt.rating.toFixed(1)}
+                  </Text>
+                </View>
+              </View>
+            ))
+          )}
+        </Card>
+
+        <Card style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>Host Transactions ({host.payments.length})</Text>
+          {host.payments.length === 0 ? (
+            <Text style={styles.emptyText}>No payment transactions recorded for this host.</Text>
+          ) : (
+            host.payments.map((tx) => {
+              const pMeta = getPaymentStatusMeta(tx.status);
+              const sMeta = getSettlementStatusMeta(tx.settlementStatus);
+              return (
+                <TouchableOpacity
+                  key={tx.id}
+                  onPress={() =>
+                    router.push({ pathname: '/(admin)/payment/[id]', params: { id: tx.id } })
+                  }
+                  style={styles.txRow}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.txRef}>
+                      {tx.bookingReference} • {tx.guestName}
+                    </Text>
+                    <Text style={styles.txMeta}>
+                      {tx.method} • {formatDateTime(tx.createdAt)} • {pMeta.label} / {sMeta.label}
+                    </Text>
+                  </View>
+                  <View style={styles.txRight}>
+                    <Text style={styles.txAmt}>{formatInrFromPaise(tx.grossAmountPaise)}</Text>
+                    <Ionicons name="chevron-forward" size={15} color={SemanticColors.textMuted} />
+                  </View>
+                </TouchableOpacity>
+              );
+            })
+          )}
+          <Divider />
+          <Text style={styles.readOnlyNote}>
+            Option 1 Read-Only Admin Scope: Host verification edits, commission overrides, and manual payout triggers are disabled.
+          </Text>
+        </Card>
+      </View>
+    </ScreenWrapper>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.row}>
+      <Text style={styles.rowLabel}>{label}</Text>
+      <Text style={styles.rowVal}>{value}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { padding: Spacing.lg, gap: 14 },
+  emptyText: { ...Typography.body, color: SemanticColors.textSecondary },
+  heroCard: {
+    backgroundColor: BrandColors.deepNavy,
+    borderColor: BrandColors.deepNavy,
+    gap: 10,
+  },
+  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatar: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: BrandColors.warmGold,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 20, fontWeight: '800', color: BrandColors.deepNavy },
+  heroName: { ...Typography.h1, color: BrandColors.white, marginTop: 4 },
+  heroBiz: { ...Typography.caption, color: BrandColors.warmGold, fontWeight: '700' },
+  heroMeta: { ...Typography.caption, color: '#CBD5E1', marginTop: 2 },
+  heroBio: { ...Typography.caption, color: BrandColors.ivory, lineHeight: 18 },
+  sectionCard: { gap: 6 },
+  sectionTitle: { ...Typography.h3, color: BrandColors.deepNavy, marginBottom: 4 },
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 5,
+    borderBottomWidth: 1,
+    borderBottomColor: SemanticColors.border,
+  },
+  rowLabel: { ...Typography.caption, color: SemanticColors.textSecondary },
+  rowVal: {
+    ...Typography.caption,
+    color: BrandColors.deepNavy,
+    fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  listingRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
+  listingBorder: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: SemanticColors.border,
+  },
+  thumb: { width: 64, height: 54, borderRadius: Radii.sm },
+  aptTitle: { ...Typography.bodySemi, color: BrandColors.deepNavy },
+  aptMeta: { ...Typography.caption, color: SemanticColors.textSecondary, marginTop: 1 },
+  txRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: SemanticColors.border,
+  },
+  txRef: { ...Typography.bodySemi, color: BrandColors.deepNavy },
+  txMeta: { ...Typography.caption, color: SemanticColors.textSecondary, marginTop: 1 },
+  txRight: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  txAmt: { ...Typography.bodySemi, color: BrandColors.deepNavy },
+  readOnlyNote: { ...Typography.caption, color: SemanticColors.textMuted },
+});
+

@@ -14,6 +14,8 @@ export default function GuestLayout() {
       <Stack.Screen name="reviews" />
       <Stack.Screen name="chat/[id]" />
       <Stack.Screen name="notifications" />
+      <Stack.Screen name="become-host" />
+      <Stack.Screen name="host/[id]" />
     </Stack>
   );
 }

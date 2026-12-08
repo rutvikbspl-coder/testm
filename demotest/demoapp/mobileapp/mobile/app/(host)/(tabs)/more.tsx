@@ -125,6 +125,24 @@ export default function HostMoreScreen() {
         </Card>
 
         <Card style={styles.menuCard}>
+          <TouchableOpacity onPress={() => router.push('/(host)/profile')} style={styles.menuRow}>
+            <Ionicons name="person-circle-outline" size={20} color={BrandColors.deepNavy} />
+            <Text style={styles.menuText}>Host Profile & Public Stays View</Text>
+            <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
+          </TouchableOpacity>
+          <Divider />
+          <TouchableOpacity
+            onPress={() => {
+              switchRole('guest');
+              router.replace('/(guest)/explore');
+            }}
+            style={styles.menuRow}
+          >
+            <Ionicons name="compass-outline" size={20} color={BrandColors.deepNavy} />
+            <Text style={styles.menuText}>Explore Apartments (Guest Mode)</Text>
+            <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
+          </TouchableOpacity>
+          <Divider />
           <TouchableOpacity onPress={() => router.push('/(host)/earnings')} style={styles.menuRow}>
             <Ionicons name="wallet-outline" size={20} color={BrandColors.deepNavy} />
             <Text style={styles.menuText}>Earnings & Admin Escrow (+8h)</Text>

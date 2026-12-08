@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   AppHeader,
@@ -10,7 +10,7 @@ import {
   ScreenWrapper,
 } from '../../../src/components/UI';
 import { useAppState } from '../../../src/store/AppStateContext';
-import { BrandColors, SemanticColors, Spacing, Typography } from '../../../src/theme/tokens';
+import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../../src/theme/tokens';
 import {
   formatDateTime,
   formatFullDate,
@@ -38,7 +38,7 @@ export default function AdminPaymentDetailScreen() {
   const sMeta = getSettlementStatusMeta(tx.settlementStatus);
 
   return (
-    <ScreenWrapper>
+    <ScreenWrapper padded={false}>
       <DemoBanner roleLabel="ADMIN • READ-ONLY DETAIL" note="No mutation endpoints in Option 1" />
       <AppHeader
         title={tx.bookingReference}
@@ -74,6 +74,14 @@ export default function AdminPaymentDetailScreen() {
           ) : null}
           <Row label="Guest Reference" value={`${tx.guestName} (${tx.guestId})`} />
           <Row label="Host Reference" value={`${tx.hostName} (${tx.hostId})`} />
+          <TouchableOpacity
+            onPress={() =>
+              router.push({ pathname: '/(admin)/host/[id]', params: { id: tx.hostId } })
+            }
+            style={styles.hostProfileBtn}
+          >
+            <Text style={styles.hostProfileBtnText}>Inspect Host Profile & KYC →</Text>
+          </TouchableOpacity>
         </Card>
 
         {linkedBooking ? (
@@ -172,7 +180,7 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingTop: Spacing.md, gap: 14 },
+  wrap: { padding: Spacing.lg, gap: 14 },
   badges: { flexDirection: 'row', gap: 8, marginBottom: 8 },
   gross: { ...Typography.hero, color: BrandColors.deepNavy },
   sub: { ...Typography.caption, color: SemanticColors.textSecondary, marginTop: 4 },
@@ -188,5 +196,16 @@ const styles = StyleSheet.create({
   },
   rowLabel: { ...Typography.caption, color: SemanticColors.textSecondary },
   rowVal: { ...Typography.caption, color: BrandColors.deepNavy, fontWeight: '700', flexShrink: 1, textAlign: 'right' },
+  hostProfileBtn: {
+    marginTop: 8,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderRadius: Radii.md,
+    backgroundColor: BrandColors.warmGoldSoft,
+    borderWidth: 1,
+    borderColor: BrandColors.warmGold,
+    alignItems: 'center',
+  },
+  hostProfileBtnText: { fontSize: 12, fontWeight: '700', color: BrandColors.deepNavy },
   readOnlyNote: { ...Typography.caption, color: SemanticColors.textMuted },
 });

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, Switch, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { StayDateRangePicker } from '../../../src/components/StayDateRangePicker';
 import {
   AppHeader,
@@ -17,6 +18,7 @@ import {
 import { useAppState } from '../../../src/store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../../src/theme/tokens';
 import { getStayScheduleInfo, resolveBookingAccessDetails } from '../../../src/utils/checkIn';
+import { getChatPrivacyState } from '../../../src/utils/chatPrivacy';
 import {
   formatDateTime,
   formatFullDate,
@@ -31,6 +33,7 @@ export default function HostBookingDetailScreen() {
   const {
     bookings,
     apartments,
+    reviews,
     respondToBookingRequest,
     assignUnitToBooking,
     updateBookingRoomKey,
@@ -49,6 +52,9 @@ export default function HostBookingDetailScreen() {
   const booking = bookings.find((b) => b.id === id);
   const apt = apartments.find((a) => a.id === booking?.apartmentId);
 
+  const [showGuestVerify, setShowGuestVerify] = useState(
+    booking?.status === 'awaiting_host_approval'
+  );
   const [editingGuest, setEditingGuest] = useState(false);
   const [gName, setGName] = useState(booking?.guestName || '');
   const [gPhone, setGPhone] = useState(booking?.guestPhone || '');
@@ -98,6 +104,37 @@ export default function HostBookingDetailScreen() {
   const sMeta = getSettlementStatusMeta(booking.settlementStatus);
   const access = resolveBookingAccessDetails(booking, apt);
   const staySchedule = getStayScheduleInfo(booking, apt);
+  const chatPrivacy = getChatPrivacyState(booking);
+  const displayGuestPhone =
+    chatPrivacy.canViewPhone || booking.isOfflineWalkIn
+      ? booking.guestPhone
+      : chatPrivacy.phase === 'post_checkout' || chatPrivacy.phase === 'closed'
+      ? 'Phone removed after check-out'
+      : 'Phone unlocks at check-in';
+
+  const guestHistory = bookings.filter((b) => b.guestId === booking.guestId);
+  const guestCompleted = guestHistory.filter((b) =>
+    ['checked_out', 'completed'].includes(b.status)
+  ).length;
+  const guestNoShows = guestHistory.filter((b) => b.status === 'no_show').length;
+  const guestCancelled = guestHistory.filter((b) => b.status === 'cancelled_by_guest').length;
+  const guestReviewsWritten = reviews.filter(
+    (r) => (r.guestId === booking.guestId || r.guestName === booking.guestName) && !r.hiddenByAdmin
+  ).length;
+  const guestKyc = booking.guestKyc || {
+    idType: 'Aadhaar' as const,
+    idNumberMasked: 'XXXX-XXXX-7732',
+    documentFileName: 'Aadhaar_Front_Back.pdf',
+    selfieVerified: true,
+    status: 'verified' as const,
+  };
+  const guestInitials = booking.guestName
+    .split(' ')
+    .filter(Boolean)
+    .map((s) => s[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
 
   const handleSaveGuestEdits = () => {
     if (!gName.trim() || !gPhone.trim()) {
@@ -125,7 +162,7 @@ export default function HostBookingDetailScreen() {
   };
 
   return (
-    <ScreenWrapper keyboardAvoid>
+    <ScreenWrapper padded={false} keyboardAvoid>
       <DemoBanner roleLabel="HOST STAY OPS" note="Custom guest edits, reach-out & Admin Escrow +8h" />
       <AppHeader
         title={booking.reference}
@@ -153,7 +190,7 @@ export default function HostBookingDetailScreen() {
           </View>
           <Text style={styles.guestName}>{booking.guestName}</Text>
           <Text style={styles.meta}>
-            {booking.guestEmail} • {booking.guestPhone}
+            {booking.guestEmail} • {displayGuestPhone}
           </Text>
           <Text style={styles.meta}>
             {formatFullDate(booking.checkInDate)} → {formatFullDate(booking.checkOutDate)} ({booking.nights}{' '}
@@ -228,11 +265,125 @@ export default function HostBookingDetailScreen() {
           </Card>
         ) : null}
 
+        <Card style={styles.verifyGuestCard}>
+          <TouchableOpacity
+            onPress={() => setShowGuestVerify((v) => !v)}
+            style={styles.verifyGuestHeader}
+          >
+            <View style={styles.guestAvatar}>
+              <Text style={styles.guestAvatarText}>{guestInitials}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <View style={styles.verifyTitleRow}>
+                <Text style={styles.sectionTitle}>Guest Verification & Profile</Text>
+                <Badge
+                  label={guestKyc.status === 'verified' ? 'KYC Verified' : 'KYC Pending'}
+                  icon="shield-checkmark-outline"
+                  bg={guestKyc.status === 'verified' ? SemanticColors.successSoft : SemanticColors.warningSoft}
+                  fg={guestKyc.status === 'verified' ? SemanticColors.success : SemanticColors.warning}
+                />
+              </View>
+              <Text style={styles.meta}>
+                {booking.guestCity || 'Bengaluru'} • {guestKyc.idType} ({guestKyc.idNumberMasked}) •{' '}
+                {guestCompleted} completed stay(s)
+              </Text>
+            </View>
+            <Ionicons
+              name={showGuestVerify ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={BrandColors.deepNavy}
+            />
+          </TouchableOpacity>
+
+          {showGuestVerify ? (
+            <View style={styles.verifyBody}>
+              <Divider />
+              <View style={styles.verifyGrid}>
+                <View style={styles.verifyPill}>
+                  <Ionicons name="checkmark-circle" size={14} color={SemanticColors.success} />
+                  <Text style={styles.verifyPillText}>
+                    {guestKyc.idType}: {guestKyc.idNumberMasked}
+                  </Text>
+                </View>
+                <View style={styles.verifyPill}>
+                  <Ionicons name="person-circle-outline" size={14} color={SemanticColors.success} />
+                  <Text style={styles.verifyPillText}>
+                    {guestKyc.selfieVerified ? 'Selfie Match Verified' : 'Selfie Pending'}
+                  </Text>
+                </View>
+                <View style={styles.verifyPill}>
+                  <Ionicons name="mail-outline" size={14} color={BrandColors.deepNavy} />
+                  <Text style={styles.verifyPillText}>Email Verified</Text>
+                </View>
+                <View style={styles.verifyPill}>
+                  <Ionicons name="document-text-outline" size={14} color={BrandColors.deepNavy} />
+                  <Text style={styles.verifyPillText}>
+                    {guestKyc.documentFileName || 'ID Document On File'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.verifyStatsBox}>
+                <View style={styles.verifyStatItem}>
+                  <Text style={styles.verifyStatVal}>{guestHistory.length}</Text>
+                  <Text style={styles.verifyStatLabel}>Total Bookings</Text>
+                </View>
+                <View style={styles.verifyStatItem}>
+                  <Text style={styles.verifyStatVal}>{guestCompleted}</Text>
+                  <Text style={styles.verifyStatLabel}>Completed</Text>
+                </View>
+                <View style={styles.verifyStatItem}>
+                  <Text style={styles.verifyStatVal}>{guestReviewsWritten}</Text>
+                  <Text style={styles.verifyStatLabel}>Reviews</Text>
+                </View>
+                <View style={styles.verifyStatItem}>
+                  <Text style={[styles.verifyStatVal, guestNoShows > 0 && { color: SemanticColors.danger }]}>
+                    {guestNoShows}/{guestCancelled}
+                  </Text>
+                  <Text style={styles.verifyStatLabel}>No-Show/Cancel</Text>
+                </View>
+              </View>
+
+              <View style={styles.verifyRowLine}>
+                <Text style={styles.verifyKey}>Guest Name</Text>
+                <Text style={styles.verifyVal}>{booking.guestName}</Text>
+              </View>
+              <View style={styles.verifyRowLine}>
+                <Text style={styles.verifyKey}>Home City</Text>
+                <Text style={styles.verifyVal}>{booking.guestCity || 'Bengaluru'}</Text>
+              </View>
+              <View style={styles.verifyRowLine}>
+                <Text style={styles.verifyKey}>Email Address</Text>
+                <Text style={styles.verifyVal}>{booking.guestEmail}</Text>
+              </View>
+              <View style={styles.verifyRowLine}>
+                <Text style={styles.verifyKey}>Phone Number (Airbnb Privacy)</Text>
+                <Text style={styles.verifyVal}>{displayGuestPhone}</Text>
+              </View>
+              <View style={styles.verifyRowLine}>
+                <Text style={styles.verifyKey}>Party Size</Text>
+                <Text style={styles.verifyVal}>
+                  {booking.adults} adult(s){booking.children > 0 ? `, ${booking.children} child(ren)` : ''}
+                </Text>
+              </View>
+              <View style={styles.verifyRowLine}>
+                <Text style={styles.verifyKey}>Policy & Mode</Text>
+                <Text style={styles.verifyVal}>
+                  {booking.bookingMode === 'instant' ? 'Instant Book' : 'Request to Book'} • {booking.cancellationPolicySnapshot}
+                </Text>
+              </View>
+              {booking.specialRequests ? (
+                <Text style={styles.reqNote}>Guest Request: “{booking.specialRequests}”</Text>
+              ) : null}
+            </View>
+          ) : null}
+        </Card>
+
         {booking.status === 'awaiting_host_approval' ? (
           <Card style={styles.reqCard}>
             <Text style={styles.sectionTitle}>Pending Request to Book</Text>
             <Text style={styles.meta}>
-              Accepting notifies the guest and opens their payment window.
+              Review the verified Guest KYC & stay history above before accepting. Accepting notifies the guest and opens their payment window.
             </Text>
             <View style={styles.btnRow}>
               <Button
@@ -254,6 +405,16 @@ export default function HostBookingDetailScreen() {
                 style={{ flex: 1 }}
               />
             </View>
+            <Button
+              title="Message Guest Before Deciding"
+              variant="outline"
+              size="sm"
+              icon="chatbubble-outline"
+              onPress={() => {
+                const cid = startConversationForBooking(booking.id);
+                router.push({ pathname: '/(host)/chat/[id]', params: { id: cid } });
+              }}
+            />
           </Card>
         ) : null}
 
@@ -555,7 +716,7 @@ export default function HostBookingDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingTop: Spacing.md, gap: 14 },
+  wrap: { padding: Spacing.lg, gap: 14 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
   guestName: { ...Typography.h2, color: BrandColors.deepNavy },
   meta: { ...Typography.caption, color: SemanticColors.textSecondary, marginTop: 3 },
@@ -650,4 +811,61 @@ const styles = StyleSheet.create({
   autoLabel: { ...Typography.bodySemi, color: BrandColors.deepNavy },
   eligibleText: { ...Typography.caption, color: SemanticColors.info, fontWeight: '700', marginTop: 4 },
   opsBtns: { gap: 8, marginTop: 10 },
+  verifyGuestCard: { gap: 6, borderColor: '#BFDBFE', backgroundColor: '#F8FAFC' },
+  verifyGuestHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  guestAvatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: BrandColors.deepNavy,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  guestAvatarText: { color: BrandColors.warmGold, fontWeight: '800', fontSize: 15 },
+  verifyTitleRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  verifyBody: { gap: 6 },
+  verifyGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  verifyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+    backgroundColor: BrandColors.white,
+    borderWidth: 1,
+    borderColor: SemanticColors.borderStrong,
+  },
+  verifyPillText: { fontSize: 11, fontWeight: '700', color: BrandColors.deepNavy },
+  verifyStatsBox: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    backgroundColor: BrandColors.white,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: SemanticColors.border,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    marginVertical: 4,
+  },
+  verifyStatItem: { flex: 1, alignItems: 'center' },
+  verifyStatVal: { fontSize: 14, fontWeight: '800', color: BrandColors.deepNavy },
+  verifyStatLabel: { fontSize: 10, color: SemanticColors.textSecondary, marginTop: 1 },
+  verifyRowLine: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: SemanticColors.border,
+  },
+  verifyKey: { ...Typography.caption, color: SemanticColors.textSecondary },
+  verifyVal: { ...Typography.caption, fontWeight: '700', color: BrandColors.deepNavy, textAlign: 'right', flexShrink: 1 },
 });

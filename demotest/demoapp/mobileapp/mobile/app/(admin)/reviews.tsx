@@ -102,9 +102,15 @@ export default function AdminReviewsModerationScreen() {
           </TouchableOpacity>
           <View style={[styles.modePill, styles.modePillActive]}>
             <Text style={[styles.modePillText, styles.modePillTextActive]}>
-              Reviews Moderation ({counts.all})
+              Reviews ({counts.all})
             </Text>
           </View>
+          <TouchableOpacity
+            onPress={() => router.replace('/(admin)/hosts')}
+            style={styles.modePill}
+          >
+            <Text style={styles.modePillText}>Host Profiles</Text>
+          </TouchableOpacity>
         </View>
 
         {notice ? (
@@ -211,11 +217,20 @@ export default function AdminReviewsModerationScreen() {
                     <Text style={styles.guestTitle}>
                       {rev.guestName} → {apt?.title || 'Apartment'}
                     </Text>
-                    <Text style={styles.meta}>
-                      Host: {apt?.hostName || 'Host'}
-                      {rev.unitCode ? ` • ${rev.unitCode}` : ''} • {rev.createdAt}
-                      {rev.updatedAt ? ` (Edited ${rev.updatedAt})` : ''}
-                    </Text>
+                    <TouchableOpacity
+                      disabled={!apt}
+                      onPress={() =>
+                        apt &&
+                        router.push({ pathname: '/(admin)/host/[id]', params: { id: apt.hostId } })
+                      }
+                    >
+                      <Text style={styles.meta}>
+                        Host: {apt?.hostName || 'Host'}{' '}
+                        {apt ? '• Inspect Host →' : ''}
+                        {rev.unitCode ? ` • ${rev.unitCode}` : ''} • {rev.createdAt}
+                        {rev.updatedAt ? ` (Edited ${rev.updatedAt})` : ''}
+                      </Text>
+                    </TouchableOpacity>
                   </View>
                   <Text style={styles.stars}>{'★'.repeat(rev.rating)}</Text>
                 </View>
@@ -323,11 +338,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   wrap: { padding: Spacing.lg, gap: 12 },
-  modeSwitchRow: { flexDirection: 'row', gap: 8 },
+  modeSwitchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   modePill: {
     flex: 1,
+    minWidth: 100,
     paddingVertical: 9,
-    borderRadius: Radii.pill,
+    paddingHorizontal: 10,
+    borderRadius: Radii.md,
     borderWidth: 1,
     borderColor: SemanticColors.borderStrong,
     backgroundColor: BrandColors.white,

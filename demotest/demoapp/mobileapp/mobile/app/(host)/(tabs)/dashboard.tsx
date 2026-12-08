@@ -113,13 +113,19 @@ export default function HostDashboardScreen() {
         <RoamverlyWordmark size="sm" />
         <View style={styles.topActions}>
           <TouchableOpacity
+            onPress={() => router.push('/(host)/profile')}
+            style={styles.switchPill}
+          >
+            <Text style={styles.switchPillText}>Profile</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
             onPress={() => {
               switchRole('guest');
               router.replace('/(guest)/explore');
             }}
             style={styles.switchPill}
           >
-            <Text style={styles.switchPillText}>Guest View</Text>
+            <Text style={styles.switchPillText}>Explore Stays</Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => router.push('/(host)/notifications')}

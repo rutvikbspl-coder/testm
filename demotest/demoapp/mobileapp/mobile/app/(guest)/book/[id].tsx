@@ -147,6 +147,7 @@ export default function GuestBookingReviewScreen() {
 
   return (
     <ScreenWrapper
+      padded={false}
       keyboardAvoid
       footer={
         <Button
@@ -333,7 +334,7 @@ export default function GuestBookingReviewScreen() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingTop: Spacing.md, gap: Spacing.md },
+  wrap: { padding: Spacing.lg, gap: Spacing.md },
   card: { gap: 4 },
   sectionTitle: { ...Typography.h3, color: BrandColors.deepNavy, marginBottom: 8 },
   row: { flexDirection: 'row', gap: 10 },

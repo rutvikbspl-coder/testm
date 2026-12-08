@@ -108,7 +108,7 @@ export default function GuestBookingDetailScreen() {
   const refundPreviewPaise = getCancelRefundPreviewPaise(booking.id);
 
   return (
-    <ScreenWrapper keyboardAvoid>
+    <ScreenWrapper padded={false} keyboardAvoid>
       <DemoBanner roleLabel="BOOKING DETAIL" note="Interactive status, check-in guide & review" />
       <AppHeader
         title={booking.reference}
@@ -539,7 +539,7 @@ export default function GuestBookingDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingTop: Spacing.md, gap: Spacing.md },
+  wrap: { padding: Spacing.lg, gap: Spacing.md },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
   aptTitle: { ...Typography.h2, color: BrandColors.deepNavy },
   sub: { ...Typography.body, color: SemanticColors.textSecondary, marginTop: 3 },

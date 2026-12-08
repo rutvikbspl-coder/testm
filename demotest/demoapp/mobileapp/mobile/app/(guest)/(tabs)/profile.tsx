@@ -23,7 +23,6 @@ export default function GuestProfileScreen() {
     bookings,
     updateProfile,
     switchRole,
-    becomeHost,
     scheduleBackgroundTestNotification,
     logout,
     savedIds,
@@ -40,15 +39,7 @@ export default function GuestProfileScreen() {
   const [name, setName] = useState(currentUser?.name || '');
   const [city, setCity] = useState(currentUser?.city || '');
   const [phone, setPhone] = useState(currentUser?.phone || '');
-  const [showHostForm, setShowHostForm] = useState(false);
-  const [bizName, setBizName] = useState(`${currentUser?.name || 'Roamverly'} Stays`);
-  const [bizAddress, setBizAddress] = useState('Indiranagar, Bengaluru');
-  const [bankLabel, setBankLabel] = useState('HDFC Bank •••• 4821 (Demo Route)');
-  const [hostAadhaar, setHostAadhaar] = useState('5482-9104-7732');
-  const [hostPan, setHostPan] = useState('ABCDE1234F');
-  const [hostIfsc, setHostIfsc] = useState('HDFC0001234');
   const [profileError, setProfileError] = useState<string | undefined>();
-  const [hostError, setHostError] = useState<string | undefined>();
   const [notice, setNotice] = useState<string | undefined>();
   const [showLegal, setShowLegal] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
@@ -58,7 +49,6 @@ export default function GuestProfileScreen() {
       setName(currentUser.name);
       setCity(currentUser.city);
       setPhone(currentUser.phone);
-      setBizName(`${currentUser.name} Stays`);
     }
   }, [currentUser?.id]);
 
@@ -128,79 +118,37 @@ export default function GuestProfileScreen() {
 
         <Card style={styles.hostCtaCard}>
           <Text style={styles.hostCtaTitle}>
-            {isAlsoHost ? 'Switch to Host Workspace' : 'Become a Roamverly Host'}
+            {isAlsoHost ? 'Switch to Host Workspace' : 'Roamverly Your Place (Become a Host)'}
           </Text>
           <Text style={styles.hostCtaSub}>
             {isAlsoHost
               ? 'Manage your listings, units, calendar rates, guest arrivals & Checkout+8h earnings.'
-              : 'Apply with this same account. Complete profile & Route bank details to list apartments.'}
+              : 'Apply with your same Guest account via our 5-step Airbnb-style onboarding: place details, photos, pricing, Aadhaar/PAN KYC & payouts.'}
           </Text>
           {isAlsoHost ? (
-            <Button
-              title="Open Host Mode"
-              variant="gold"
-              icon="key-outline"
-              onPress={() => {
-                switchRole('host');
-                router.replace('/(host)/dashboard');
-              }}
-            />
-          ) : showHostForm ? (
-            <View style={{ marginTop: 8 }}>
-              <InputField label="Business / Residence Name" value={bizName} onChangeText={setBizName} error={hostError} />
-              <InputField label="Primary Address" value={bizAddress} onChangeText={setBizAddress} />
-              <InputField label="Aadhaar Number (12 digits)" value={hostAadhaar} onChangeText={setHostAadhaar} />
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <InputField label="PAN Card" value={hostPan} onChangeText={setHostPan} autoCapitalize="characters" maxLength={10} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <InputField label="Bank IFSC" value={hostIfsc} onChangeText={setHostIfsc} autoCapitalize="characters" />
-                </View>
-              </View>
-              <InputField label="Payout Bank (Demo Route)" value={bankLabel} onChangeText={setBankLabel} />
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <Button
-                  title="Cancel"
-                  variant="outline"
-                  onPress={() => {
-                    setShowHostForm(false);
-                    setHostError(undefined);
-                  }}
-                  style={{ flex: 1 }}
-                />
-                <Button
-                  title="Verify KYC & Become Host"
-                  variant="gold"
-                  onPress={() => {
-                    if (!bizName.trim() || !bizAddress.trim() || !bankLabel.trim()) {
-                      setHostError('Enter business name, address, and payout bank details.');
-                      return;
-                    }
-                    const digits = hostAadhaar.replace(/\D/g, '');
-                    if (digits.length < 12 || !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(hostPan.trim().toUpperCase())) {
-                      setHostError('Enter valid 12-digit Aadhaar and 10-char PAN for Host KYC.');
-                      return;
-                    }
-                    setHostError(undefined);
-                    becomeHost(bizName, bizAddress, bankLabel, {
-                      aadhaarLast4: digits.slice(-4),
-                      panNumber: hostPan.trim().toUpperCase(),
-                      ifscCode: hostIfsc.trim().toUpperCase(),
-                      propertyDocName: 'Property_Ownership_NOC.pdf',
-                    });
-                    router.replace('/(host)/dashboard');
-                  }}
-                  style={{ flex: 1 }}
-                />
-              </View>
+            <View style={{ gap: 8 }}>
+              <Button
+                title="Open Host Mode"
+                variant="gold"
+                icon="key-outline"
+                onPress={() => {
+                  switchRole('host');
+                  router.replace('/(host)/dashboard');
+                }}
+              />
+              <Button
+                title="+ Add Another Place via Host Wizard"
+                variant="outline"
+                size="sm"
+                onPress={() => router.push('/(guest)/become-host')}
+              />
             </View>
           ) : (
             <Button
-              title="Apply to Become a Host"
+              title="Start Host Onboarding"
               variant="gold"
               icon="add-circle-outline"
-              onPress={() => setShowHostForm(true)}
+              onPress={() => router.push('/(guest)/become-host')}
             />
           )}
         </Card>

@@ -7,6 +7,8 @@ export default function AdminLayout() {
       <Stack.Screen name="payments" />
       <Stack.Screen name="payment/[id]" />
       <Stack.Screen name="reviews" />
+      <Stack.Screen name="hosts" />
+      <Stack.Screen name="host/[id]" />
     </Stack>
   );
 }

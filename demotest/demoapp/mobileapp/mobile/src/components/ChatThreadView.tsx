@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -9,13 +9,22 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppState } from '../store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../theme/tokens';
-import { AppHeader, Button, DemoBanner, InputField } from './UI';
-import { formatCheckInGuideText } from '../utils/checkIn';
+import { AppHeader, Badge, Button, DemoBanner, InputField } from './UI';
+import { copyToClipboard, formatCheckInGuideText } from '../utils/checkIn';
+import {
+  CHAT_PRIVACY_CASE_STUDY,
+  getChatPrivacyState,
+  redactMessageForPrivacy,
+  SAFE_CHAT_ATTACHMENTS,
+  validateChatMessage,
+} from '../utils/chatPrivacy';
 import { formatDateTime } from '../utils/format';
 
 const GUEST_QUICK_PROMPTS = [
@@ -36,6 +45,7 @@ export function ChatThreadView({
   onSwitchRole: () => void;
 }) {
   const {
+    appMode,
     conversations,
     apartments,
     bookings,
@@ -43,12 +53,19 @@ export function ChatThreadView({
     addQuickReplyTemplate,
     sendMessage,
     markConversationRead,
+    verifyCheckIn,
+    verifyCheckOut,
+    showToast,
   } = useAppState();
   const [draft, setDraft] = useState('');
   const [pendingAttachment, setPendingAttachment] = useState<string | undefined>();
   const [showAddTpl, setShowAddTpl] = useState(false);
+  const [showAttachGuard, setShowAttachGuard] = useState(false);
+  const [showSafetyCaseStudy, setShowSafetyCaseStudy] = useState(false);
+  const [blockedNotice, setBlockedNotice] = useState<string | undefined>();
   const [newTplTitle, setNewTplTitle] = useState('');
   const [newTplBody, setNewTplBody] = useState('');
+  const [copiedPhone, setCopiedPhone] = useState(false);
   const listRef = useRef<FlatList>(null);
 
   const thread = conversations.find((c) => c.id === conversationId);
@@ -58,6 +75,21 @@ export function ChatThreadView({
       (thread?.bookingReference && b.reference === thread.bookingReference) ||
       (b.apartmentId === thread?.apartmentId && b.guestId === thread?.guestId)
   );
+
+  const privacyState = useMemo(() => getChatPrivacyState(linkedBooking), [linkedBooking]);
+
+  const liveValidation = useMemo(() => {
+    if (!draft.trim() && !pendingAttachment) return { allowed: true };
+    return validateChatMessage(draft, pendingAttachment, privacyState);
+  }, [draft, pendingAttachment, privacyState]);
+
+  const counterpartyPhone = useMemo(() => {
+    if (!privacyState.canViewPhone) return undefined;
+    if (viewerRole === 'guest') {
+      return apt?.hostPhone || '+91 98201 44556';
+    }
+    return linkedBooking?.guestPhone;
+  }, [privacyState.canViewPhone, viewerRole, apt?.hostPhone, linkedBooking?.guestPhone]);
 
   useEffect(() => {
     markConversationRead(conversationId, viewerRole);
@@ -78,10 +110,37 @@ export function ChatThreadView({
 
   const handleSend = () => {
     if (!draft.trim() && !pendingAttachment) return;
-    sendMessage(thread.id, draft, pendingAttachment, viewerRole);
+    const validation = validateChatMessage(draft, pendingAttachment, privacyState);
+    if (!validation.allowed) {
+      setBlockedNotice(
+        `${validation.reason || 'Restricted content detected.'}${validation.hint ? ` ${validation.hint}` : ''}`
+      );
+      return;
+    }
+    const res = sendMessage(thread.id, draft, pendingAttachment, viewerRole);
+    if (!res.ok) {
+      setBlockedNotice(res.error);
+      return;
+    }
+    setBlockedNotice(undefined);
     setDraft('');
     setPendingAttachment(undefined);
+    setShowAttachGuard(false);
     setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
+  };
+
+  const handleTryAttachment = (label: string) => {
+    const check = validateChatMessage('', label, privacyState);
+    if (!check.allowed) {
+      setBlockedNotice(
+        `${check.reason || 'Document sharing blocked.'}${check.hint ? ` ${check.hint}` : ''}`
+      );
+      showToast('Document Blocked', check.reason || 'Personal documents cannot be shared in chat.', 'danger');
+      return;
+    }
+    setBlockedNotice(undefined);
+    setPendingAttachment(label);
+    setShowAttachGuard(false);
   };
 
   const insertCheckInGuide = () => {
@@ -89,18 +148,223 @@ export function ChatThreadView({
     setDraft(formatCheckInGuideText(apt, linkedBooking));
   };
 
+  const handleCopyPhone = async () => {
+    if (!counterpartyPhone) return;
+    const ok = await copyToClipboard(counterpartyPhone);
+    if (ok) {
+      setCopiedPhone(true);
+      showToast('Phone Copied', `${counterpartyPhone} copied for your active stay.`, 'success');
+      setTimeout(() => setCopiedPhone(false), 2000);
+    }
+  };
+
+  const handleCallPhone = () => {
+    if (!counterpartyPhone) return;
+    const cleanTel = counterpartyPhone.replace(/[^+\d]/g, '');
+    void Linking.openURL(`tel:${cleanTel}`).catch(() => {
+      showToast('Call Ready', `Dial ${counterpartyPhone} from your phone.`, 'info');
+    });
+  };
+
+  const isUnlockedStay = privacyState.phase === 'checked_in';
+  const isRemovedPostStay =
+    privacyState.phase === 'post_checkout' || privacyState.phase === 'closed';
+
+  const bannerTheme = isUnlockedStay
+    ? {
+        bg: '#ECFDF5',
+        border: '#A7F3D0',
+        badgeBg: SemanticColors.successSoft,
+        badgeFg: SemanticColors.success,
+        icon: 'call-outline' as const,
+        iconColor: SemanticColors.success,
+      }
+    : isRemovedPostStay
+    ? {
+        bg: '#F8FAFC',
+        border: SemanticColors.borderStrong,
+        badgeBg: '#E2E8F0',
+        badgeFg: BrandColors.charcoal,
+        icon: 'eye-off-outline' as const,
+        iconColor: SemanticColors.textSecondary,
+      }
+    : {
+        bg: '#FFFBEB',
+        border: '#FDE68A',
+        badgeBg: BrandColors.warmGoldSoft,
+        badgeFg: BrandColors.warmGoldDark,
+        icon: 'shield-checkmark-outline' as const,
+        iconColor: BrandColors.warmGoldDark,
+      };
+
+  const roleAttachments = SAFE_CHAT_ATTACHMENTS.filter((item) => item.roles.includes(viewerRole));
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
       <DemoBanner
         roleLabel={viewerRole === 'guest' ? 'GUEST CHAT' : 'HOST CHAT'}
-        note="Flexible templates & instant reach-out"
+        note="Airbnb-style contact & document privacy active"
         onSwitchRole={onSwitchRole}
       />
       <AppHeader
         title={counterparty}
         subtitle={`${thread.apartmentTitle}${thread.bookingReference ? ` • ${thread.bookingReference}` : ''}`}
         onBack={onBack}
+        rightAction={
+          <TouchableOpacity
+            onPress={() => setShowSafetyCaseStudy((v) => !v)}
+            style={styles.rulesBtn}
+            accessibilityLabel="Chat Privacy Rules"
+          >
+            <Ionicons name="shield-checkmark-outline" size={15} color={BrandColors.deepNavy} />
+            <Text style={styles.rulesBtnText}>Rules</Text>
+          </TouchableOpacity>
+        }
       />
+
+      {/* Airbnb-style Stay Contact Lifecycle Banner */}
+      <View
+        style={[
+          styles.privacyBanner,
+          { backgroundColor: bannerTheme.bg, borderBottomColor: bannerTheme.border },
+        ]}
+      >
+        <View style={styles.privacyTopRow}>
+          <View style={styles.privacyTitleRow}>
+            <Ionicons name={bannerTheme.icon} size={15} color={bannerTheme.iconColor} />
+            <Badge
+              label={privacyState.badgeLabel}
+              bg={bannerTheme.badgeBg}
+              fg={bannerTheme.badgeFg}
+            />
+          </View>
+          <View style={styles.privacyRightActions}>
+            {viewerRole === 'guest' ? (
+              <TouchableOpacity
+                onPress={() =>
+                  router.push({ pathname: '/(guest)/host/[id]', params: { id: thread.hostId } })
+                }
+                style={styles.miniLinkPill}
+              >
+                <Text style={styles.miniLinkText}>Host Profile</Text>
+              </TouchableOpacity>
+            ) : null}
+            {linkedBooking ? (
+              <TouchableOpacity
+                onPress={() =>
+                  router.push({
+                    pathname:
+                      viewerRole === 'host' ? '/(host)/booking/[id]' : '/(guest)/booking/[id]',
+                    params: { id: linkedBooking.id },
+                  })
+                }
+                style={styles.miniLinkPill}
+              >
+                <Text style={styles.miniLinkText}>Booking</Text>
+              </TouchableOpacity>
+            ) : null}
+            <TouchableOpacity
+              onPress={() => setShowSafetyCaseStudy((v) => !v)}
+              style={styles.miniInfoPill}
+            >
+              <Text style={styles.miniInfoText}>
+                {showSafetyCaseStudy ? 'Hide Guide' : 'Privacy Info'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <Text style={styles.privacyDesc}>{privacyState.description}</Text>
+
+        {privacyState.canViewPhone && counterpartyPhone ? (
+          <View style={styles.contactCard}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.contactLabel}>
+                {viewerRole === 'guest' ? 'HOST VERIFIED PHONE' : 'GUEST VERIFIED PHONE'}
+              </Text>
+              <Text style={styles.contactNumber}>{counterpartyPhone}</Text>
+            </View>
+            <TouchableOpacity onPress={handleCopyPhone} style={styles.contactActionBtn}>
+              <Ionicons name="copy-outline" size={14} color={BrandColors.deepNavy} />
+              <Text style={styles.contactActionText}>{copiedPhone ? 'Copied' : 'Copy'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={handleCallPhone} style={styles.contactCallBtn}>
+              <Ionicons name="call" size={14} color={BrandColors.white} />
+              <Text style={styles.contactCallText}>Call</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.lockedContactRow}>
+            <Ionicons
+              name={isRemovedPostStay ? 'trash-outline' : 'lock-closed-outline'}
+              size={13}
+              color={SemanticColors.textSecondary}
+            />
+            <Text style={styles.lockedContactText}>
+              {isRemovedPostStay
+                ? 'Phone number info removed after check-out • Documents blocked'
+                : 'Phone number info hidden until Check-In • Documents blocked'}
+            </Text>
+          </View>
+        )}
+
+        {appMode === 'demo' &&
+        linkedBooking &&
+        ['confirmed', 'checked_in'].includes(linkedBooking.status) ? (
+          <View style={styles.demoStayControls}>
+            <Text style={styles.demoStayLabel}>Demo Stay Lifecycle:</Text>
+            {linkedBooking.status === 'confirmed' ? (
+              <TouchableOpacity
+                onPress={() => {
+                  verifyCheckIn(linkedBooking.id, viewerRole === 'host' ? 'host_manual' : 'guest_self');
+                  setBlockedNotice(undefined);
+                }}
+                style={styles.demoStepBtn}
+              >
+                <Ionicons name="log-in-outline" size={13} color={BrandColors.deepNavy} />
+                <Text style={styles.demoStepBtnText}>Simulate Check-In (Show #)</Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                onPress={() => {
+                  verifyCheckOut(linkedBooking.id, viewerRole === 'host' ? 'host_manual' : 'guest_self');
+                  setBlockedNotice(undefined);
+                }}
+                style={styles.demoStepBtnWarn}
+              >
+                <Ionicons name="log-out-outline" size={13} color={SemanticColors.danger} />
+                <Text style={styles.demoStepBtnWarnText}>Simulate Check-Out (Remove #)</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : null}
+      </View>
+
+      {showSafetyCaseStudy ? (
+        <View style={styles.caseStudyCard}>
+          <View style={styles.caseStudyHeader}>
+            <Text style={styles.caseStudyTitle}>Airbnb-Style Chat Privacy & Safety Rules</Text>
+            <TouchableOpacity onPress={() => setShowSafetyCaseStudy(false)}>
+              <Ionicons name="close" size={18} color={BrandColors.deepNavy} />
+            </TouchableOpacity>
+          </View>
+          {CHAT_PRIVACY_CASE_STUDY.map((rule) => (
+            <View key={rule.id} style={styles.caseStudyRow}>
+              <Ionicons
+                name={rule.icon as keyof typeof Ionicons.glyphMap}
+                size={16}
+                color={BrandColors.warmGoldDark}
+                style={{ marginTop: 2 }}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.caseStudyRuleTitle}>{rule.title}</Text>
+                <Text style={styles.caseStudyRuleDesc}>{rule.summary}</Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -114,11 +378,12 @@ export function ChatThreadView({
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
           renderItem={({ item }) => {
             const isMine = item.senderRole === viewerRole;
+            const visibleText = redactMessageForPrivacy(item.text, privacyState);
             return (
               <View style={[styles.bubbleWrap, isMine ? styles.alignEnd : styles.alignStart]}>
                 <View style={[styles.bubble, isMine ? styles.myBubble : styles.theirBubble]}>
                   <Text style={[styles.msgText, isMine ? styles.myText : styles.theirText]}>
-                    {item.text}
+                    {visibleText}
                   </Text>
                   {item.attachmentLabel ? (
                     <View style={styles.attachPill}>
@@ -171,7 +436,7 @@ export function ChatThreadView({
             />
             <InputField
               label="Message Body"
-              placeholder="Type reusable message..."
+              placeholder="Type reusable message (no phone numbers/IDs)..."
               value={newTplBody}
               onChangeText={setNewTplBody}
               multiline
@@ -192,6 +457,51 @@ export function ChatThreadView({
           </View>
         ) : null}
 
+        {showAttachGuard ? (
+          <View style={styles.attachGuardSheet}>
+            <View style={styles.attachGuardHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.attachGuardTitle}>Safe Stay Attachments Only</Text>
+                <Text style={styles.attachGuardSub}>
+                  Never share Aadhaar, PAN, Passport, Driving License, or bank/card PDFs in chat.
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setShowAttachGuard(false)}>
+                <Ionicons name="close" size={18} color={BrandColors.deepNavy} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.attachChipsRow}
+            >
+              {roleAttachments.map((att) => (
+                <TouchableOpacity
+                  key={att.label}
+                  onPress={() => handleTryAttachment(att.label)}
+                  style={styles.safeAttachChip}
+                >
+                  <Ionicons name="image-outline" size={14} color={BrandColors.deepNavy} />
+                  <View>
+                    <Text style={styles.safeAttachTitle}>{att.label}</Text>
+                    <Text style={styles.safeAttachKind}>{att.kind}</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+              <TouchableOpacity
+                onPress={() => handleTryAttachment('Aadhaar_Front_Back.pdf')}
+                style={styles.blockedAttachChip}
+              >
+                <Ionicons name="ban-outline" size={14} color={SemanticColors.danger} />
+                <View>
+                  <Text style={styles.blockedAttachTitle}>Aadhaar_Front_Back.pdf</Text>
+                  <Text style={styles.blockedAttachKind}>Blocked by policy (Test)</Text>
+                </View>
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        ) : null}
+
         <View style={styles.quickStripWrap}>
           <ScrollView
             horizontal
@@ -209,7 +519,10 @@ export function ChatThreadView({
                 {quickTemplates.map((tpl) => (
                   <TouchableOpacity
                     key={tpl.id}
-                    onPress={() => setDraft(tpl.body)}
+                    onPress={() => {
+                      setDraft(tpl.body);
+                      setBlockedNotice(undefined);
+                    }}
                     style={styles.quickChip}
                   >
                     <Text style={styles.quickChipText}>{tpl.title}</Text>
@@ -224,7 +537,14 @@ export function ChatThreadView({
               </>
             ) : (
               GUEST_QUICK_PROMPTS.map((q) => (
-                <TouchableOpacity key={q} onPress={() => setDraft(q)} style={styles.quickChip}>
+                <TouchableOpacity
+                  key={q}
+                  onPress={() => {
+                    setDraft(q);
+                    setBlockedNotice(undefined);
+                  }}
+                  style={styles.quickChip}
+                >
                   <Text style={styles.quickChipText} numberOfLines={1}>
                     {q}
                   </Text>
@@ -233,6 +553,20 @@ export function ChatThreadView({
             )}
           </ScrollView>
         </View>
+
+        {!liveValidation.allowed || blockedNotice ? (
+          <View style={styles.restrictionBar}>
+            <Ionicons name="alert-circle" size={16} color={SemanticColors.danger} />
+            <Text style={styles.restrictionText}>
+              {blockedNotice || liveValidation.reason}
+            </Text>
+            {blockedNotice ? (
+              <TouchableOpacity onPress={() => setBlockedNotice(undefined)}>
+                <Ionicons name="close" size={16} color={SemanticColors.danger} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
 
         {pendingAttachment ? (
           <View style={styles.pendingAttachBar}>
@@ -246,26 +580,39 @@ export function ChatThreadView({
 
         <View style={styles.composer}>
           <TouchableOpacity
-            onPress={() =>
-              setPendingAttachment(
-                viewerRole === 'host' ? 'HouseGuide_Roamverly.pdf' : 'Arrival_Itinerary.jpg'
-              )
-            }
+            onPress={() => setShowAttachGuard((v) => !v)}
             style={styles.attachBtn}
-            accessibilityLabel="Attach sample file"
+            accessibilityLabel="Safe stay attachments"
           >
             <Ionicons name="attach" size={20} color={BrandColors.deepNavy} />
           </TouchableOpacity>
           <TextInput
             value={draft}
-            onChangeText={setDraft}
-            placeholder={`Message ${counterparty}...`}
+            onChangeText={(val) => {
+              setDraft(val);
+              if (blockedNotice) setBlockedNotice(undefined);
+            }}
+            placeholder={
+              privacyState.canSharePhoneInChat
+                ? `Message ${counterparty} (no ID docs or external links)...`
+                : `Message ${counterparty} (no phone #, email, or docs)...`
+            }
             placeholderTextColor={SemanticColors.textMuted}
             style={styles.input}
             multiline
           />
-          <TouchableOpacity onPress={handleSend} style={styles.sendBtn}>
-            <Ionicons name="send" size={18} color={BrandColors.white} />
+          <TouchableOpacity
+            onPress={handleSend}
+            style={[
+              styles.sendBtn,
+              !liveValidation.allowed && styles.sendBtnBlocked,
+            ]}
+          >
+            <Ionicons
+              name={liveValidation.allowed ? 'send' : 'ban-outline'}
+              size={18}
+              color={BrandColors.white}
+            />
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
@@ -278,6 +625,176 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   missing: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   missingText: { ...Typography.body, color: SemanticColors.textSecondary },
+  rulesBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: BrandColors.warmGoldSoft,
+    borderWidth: 1,
+    borderColor: BrandColors.warmGold,
+  },
+  rulesBtnText: { fontSize: 11, fontWeight: '700', color: BrandColors.deepNavy },
+  privacyBanner: {
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    gap: 6,
+  },
+  privacyTopRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: 8,
+    rowGap: 6,
+  },
+  privacyTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  privacyRightActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  miniLinkPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    backgroundColor: BrandColors.white,
+    borderWidth: 1,
+    borderColor: SemanticColors.borderStrong,
+  },
+  miniLinkText: { fontSize: 11, fontWeight: '700', color: BrandColors.deepNavy },
+  miniInfoPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    backgroundColor: BrandColors.deepNavy,
+  },
+  miniInfoText: { fontSize: 11, fontWeight: '700', color: BrandColors.white },
+  privacyDesc: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: BrandColors.charcoal,
+  },
+  contactCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: BrandColors.white,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: Radii.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginTop: 2,
+  },
+  contactLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+    color: SemanticColors.success,
+  },
+  contactNumber: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: BrandColors.deepNavy,
+    marginTop: 1,
+  },
+  contactActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: SemanticColors.background,
+    borderWidth: 1,
+    borderColor: SemanticColors.borderStrong,
+  },
+  contactActionText: { fontSize: 11, fontWeight: '700', color: BrandColors.deepNavy },
+  contactCallBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: SemanticColors.success,
+  },
+  contactCallText: { fontSize: 11, fontWeight: '700', color: BrandColors.white },
+  lockedContactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  lockedContactText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: SemanticColors.textSecondary,
+    flex: 1,
+  },
+  demoStayControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 4,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(20,33,61,0.08)',
+  },
+  demoStayLabel: { fontSize: 11, fontWeight: '700', color: SemanticColors.textSecondary },
+  demoStepBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: BrandColors.warmGoldSoft,
+    borderWidth: 1,
+    borderColor: BrandColors.warmGold,
+  },
+  demoStepBtnText: { fontSize: 11, fontWeight: '700', color: BrandColors.deepNavy },
+  demoStepBtnWarn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: SemanticColors.dangerSoft,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  demoStepBtnWarnText: { fontSize: 11, fontWeight: '700', color: SemanticColors.danger },
+  caseStudyCard: {
+    backgroundColor: '#F8FAFC',
+    borderBottomWidth: 1,
+    borderBottomColor: SemanticColors.borderStrong,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  caseStudyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  caseStudyTitle: { ...Typography.bodySemi, color: BrandColors.deepNavy },
+  caseStudyRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  caseStudyRuleTitle: { fontSize: 12, fontWeight: '700', color: BrandColors.deepNavy },
+  caseStudyRuleDesc: { fontSize: 11, lineHeight: 15, color: SemanticColors.textSecondary },
   listContent: { padding: Spacing.lg, gap: 10 },
   bubbleWrap: { marginBottom: 4 },
   alignEnd: { alignItems: 'flex-end' },
@@ -333,6 +850,49 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   tplHeading: { ...Typography.bodySemi, color: BrandColors.deepNavy },
+  attachGuardSheet: {
+    backgroundColor: BrandColors.white,
+    borderTopWidth: 1,
+    borderTopColor: SemanticColors.borderStrong,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  attachGuardHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  attachGuardTitle: { fontSize: 12, fontWeight: '800', color: BrandColors.deepNavy },
+  attachGuardSub: { fontSize: 11, color: SemanticColors.danger, marginTop: 2 },
+  attachChipsRow: { gap: 8 },
+  safeAttachChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: Radii.md,
+    backgroundColor: SemanticColors.background,
+    borderWidth: 1,
+    borderColor: SemanticColors.borderStrong,
+  },
+  safeAttachTitle: { fontSize: 11, fontWeight: '700', color: BrandColors.deepNavy },
+  safeAttachKind: { fontSize: 10, color: SemanticColors.textSecondary },
+  blockedAttachChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: Radii.md,
+    backgroundColor: SemanticColors.dangerSoft,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  blockedAttachTitle: { fontSize: 11, fontWeight: '700', color: SemanticColors.danger },
+  blockedAttachKind: { fontSize: 10, color: SemanticColors.danger },
   quickStripWrap: {
     backgroundColor: BrandColors.white,
     borderTopWidth: 1,
@@ -374,6 +934,23 @@ const styles = StyleSheet.create({
     borderColor: BrandColors.warmGold,
   },
   quickChipGoldText: { fontSize: 12, fontWeight: '700', color: BrandColors.deepNavy },
+  restrictionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: SemanticColors.dangerSoft,
+    borderTopWidth: 1,
+    borderTopColor: '#FECACA',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 8,
+  },
+  restrictionText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: SemanticColors.danger,
+    lineHeight: 16,
+  },
   pendingAttachBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -419,5 +996,8 @@ const styles = StyleSheet.create({
     backgroundColor: BrandColors.deepNavy,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  sendBtnBlocked: {
+    backgroundColor: SemanticColors.danger,
   },
 });

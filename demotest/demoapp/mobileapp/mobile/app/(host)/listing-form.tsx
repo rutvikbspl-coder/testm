@@ -211,6 +211,7 @@ export default function HostListingFormScreen() {
 
   return (
     <ScreenWrapper
+      padded={false}
       keyboardAvoid
       footer={
         <Button
@@ -595,7 +596,7 @@ export default function HostListingFormScreen() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingTop: Spacing.md, gap: 14 },
+  wrap: { padding: Spacing.lg, gap: 14 },
   sectionHeading: { ...Typography.h3, color: BrandColors.deepNavy, marginBottom: 10 },
   row: { flexDirection: 'row', gap: 10 },
   label: { ...Typography.caption, color: BrandColors.deepNavy, fontWeight: '700', marginBottom: 8 },

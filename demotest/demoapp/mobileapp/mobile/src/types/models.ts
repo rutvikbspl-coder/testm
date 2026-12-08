@@ -76,6 +76,8 @@ export interface HostProfile {
   businessName: string;
   bio: string;
   address: string;
+  contactPhone?: string;
+  contactEmail?: string;
   verificationStatus: 'verified' | 'pending_provider_verification';
   payoutBankLabel: string;
   routeAccountId: string;
@@ -122,6 +124,7 @@ export interface ApartmentListing {
   hostId: string;
   hostName: string;
   hostInitials: string;
+  hostPhone?: string;
   hostRating: number;
   title: string;
   subtitle: string;
@@ -182,6 +185,8 @@ export interface BookingRecord {
   guestName: string;
   guestEmail: string;
   guestPhone: string;
+  guestCity?: string;
+  guestKyc?: KycVerificationInfo;
   hostId: string;
   hostName: string;
   checkInDate: string; // YYYY-MM-DD

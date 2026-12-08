@@ -45,7 +45,7 @@ export default function GuestPaymentCheckoutScreen() {
   };
 
   return (
-    <ScreenWrapper>
+    <ScreenWrapper padded={false}>
       <DemoBanner
         roleLabel="RAZORPAY TEST DEMO"
         note="Mock payment gateway — zero real funds moved"
@@ -160,7 +160,7 @@ export default function GuestPaymentCheckoutScreen() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingTop: Spacing.md, gap: Spacing.md },
+  wrap: { padding: Spacing.lg, gap: Spacing.md },
   amountTitle: { ...Typography.hero, color: BrandColors.deepNavy, marginTop: Spacing.md },
   aptLabel: { ...Typography.body, color: SemanticColors.textSecondary, marginTop: 2 },
   escrowHint: {

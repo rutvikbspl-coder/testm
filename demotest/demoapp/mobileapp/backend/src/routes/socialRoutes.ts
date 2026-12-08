@@ -2,6 +2,9 @@ import { Router } from 'express';
 import { Server as SocketIOServer } from 'socket.io';
 import { AppError, requireAuth } from '../middleware/auth';
 import { ApartmentModel } from '../models/Apartment';
+import { BookingModel } from '../models/Booking';
+import { UserModel } from '../models/User';
+import { resolveStayChatPhase, validateServerChatMessage } from '../services/chatPrivacy';
 import {
   ConversationModel,
   DeviceTokenModel,
@@ -68,7 +71,29 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
     else conv.unreadForHost = 0;
     await conv.save();
 
-    res.json({ conversation: conv, messages });
+    const latestBooking = await BookingModel.findOne({
+      apartmentId: conv.apartmentId,
+      guestUserId: conv.guestUserId,
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+    const phase = resolveStayChatPhase(latestBooking?.status);
+    let counterpartyPhone: string | undefined;
+    if (phase === 'checked_in') {
+      const otherUserId = String(conv.guestUserId) === uid ? conv.hostUserId : conv.guestUserId;
+      const otherUser = await UserModel.findById(otherUserId).select('phone').lean();
+      counterpartyPhone = otherUser?.phone || undefined;
+    }
+
+    res.json({
+      conversation: conv,
+      messages,
+      privacy: {
+        phase,
+        canViewPhone: phase === 'checked_in',
+        counterpartyPhone,
+      },
+    });
   });
 
   router.post('/conversations/:id/messages', async (req, res) => {
@@ -85,6 +110,17 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
     const attachmentUrl = req.body?.attachmentUrl ? String(req.body.attachmentUrl) : undefined;
     if (!text && !attachmentUrl) {
       throw new AppError(400, 'VALIDATION_ERROR', 'Message text or attachment required');
+    }
+
+    const latestBooking = await BookingModel.findOne({
+      apartmentId: conv.apartmentId,
+      guestUserId: conv.guestUserId,
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+    const check = validateServerChatMessage(text, attachmentUrl, latestBooking?.status);
+    if (!check.allowed) {
+      throw new AppError(400, 'CHAT_PRIVACY_RESTRICTION', check.reason || 'Restricted chat content');
     }
 
     const senderRole = isHost ? 'host' : 'guest';

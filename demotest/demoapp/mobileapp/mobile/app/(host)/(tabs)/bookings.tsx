@@ -310,6 +310,12 @@ export default function HostBookingsScreen() {
                 </View>
                 <Text style={styles.guest}>{b.guestName}</Text>
                 <Text style={styles.apt}>{b.apartmentTitle}</Text>
+                <Text style={styles.kycLine}>
+                  {b.guestKyc?.status === 'verified'
+                    ? `✓ ${b.guestKyc.idType} KYC (${b.guestKyc.idNumberMasked})`
+                    : '✓ KYC & Selfie Verified'}{' '}
+                  • {b.guestCity || 'Bengaluru'}
+                </Text>
                 <View style={styles.bottomRow}>
                   <Text style={styles.meta}>
                     {formatShortDate(b.checkInDate)} → {formatShortDate(b.checkOutDate)} •{' '}
@@ -382,6 +388,7 @@ const styles = StyleSheet.create({
   ref: { ...Typography.caption, color: SemanticColors.textMuted, fontWeight: '700' },
   guest: { ...Typography.h3, color: BrandColors.deepNavy },
   apt: { ...Typography.body, color: SemanticColors.textSecondary },
+  kycLine: { ...Typography.caption, color: SemanticColors.success, fontWeight: '700', marginTop: 2 },
   bottomRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

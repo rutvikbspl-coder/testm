@@ -118,9 +118,15 @@ export default function AdminPaymentsOverviewScreen() {
             style={styles.modePill}
           >
             <Text style={styles.modePillText}>
-              Reviews Moderation ({reviews.length}
-              {flaggedReviewCount > 0 ? ` • ${flaggedReviewCount} flagged` : ''})
+              Reviews ({reviews.length}
+              {flaggedReviewCount > 0 ? ` • ${flaggedReviewCount}` : ''})
             </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => router.replace('/(admin)/hosts')}
+            style={styles.modePill}
+          >
+            <Text style={styles.modePillText}>Host Profiles</Text>
           </TouchableOpacity>
         </View>
 
@@ -291,18 +297,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   wrap: { padding: Spacing.lg, gap: 12 },
-  modeSwitchRow: { flexDirection: 'row', gap: 8 },
+  modeSwitchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   modePill: {
     flex: 1,
+    minWidth: 100,
     paddingVertical: 9,
-    borderRadius: Radii.pill,
+    paddingHorizontal: 10,
+    borderRadius: Radii.md,
     borderWidth: 1,
     borderColor: SemanticColors.borderStrong,
     backgroundColor: BrandColors.white,
     alignItems: 'center',
   },
   modePillActive: { backgroundColor: BrandColors.deepNavy, borderColor: BrandColors.deepNavy },
-  modePillText: { fontSize: 12, fontWeight: '700', color: BrandColors.deepNavy },
+  modePillText: { fontSize: 11, fontWeight: '700', color: BrandColors.deepNavy },
   modePillTextActive: { color: BrandColors.warmGold },
   lockBanner: { backgroundColor: BrandColors.deepNavy, borderColor: BrandColors.deepNavy },
   lockRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },

@@ -1,0 +1,308 @@
+import React from 'react';
+import { View, Text, StyleSheet } from 'react-native';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  AppHeader,
+  Badge,
+  Button,
+  Card,
+  DemoBanner,
+  Divider,
+  EmptyState,
+  ScreenWrapper,
+  SectionHeader,
+} from './UI';
+import { ApartmentCard } from './ApartmentCard';
+import { useAppState } from '../store/AppStateContext';
+import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../theme/tokens';
+
+export function HostProfileView({
+  hostId,
+  viewerMode,
+}: {
+  hostId: string;
+  viewerMode: 'guest' | 'host';
+}) {
+  const {
+    apartments,
+    reviews,
+    currentUser,
+    savedIds,
+    toggleSaved,
+    startConversationWithHost,
+    switchRole,
+    logout,
+  } = useAppState();
+
+  const hostListings = apartments.filter(
+    (a) => a.hostId === hostId && (viewerMode === 'host' || a.status === 'published')
+  );
+  const sampleApt = hostListings[0] || apartments.find((a) => a.hostId === hostId);
+  const isMyHostProfile = currentUser?.hostProfile?.id === hostId;
+
+  const hostName = isMyHostProfile
+    ? currentUser?.name || sampleApt?.hostName || 'Roamverly Host'
+    : sampleApt?.hostName || 'Roamverly Host';
+  const businessName = isMyHostProfile
+    ? currentUser?.hostProfile?.businessName || `${hostName} Residences`
+    : sampleApt?.buildingName
+    ? `${hostName} • ${sampleApt.buildingName}`
+    : `${hostName} Residences`;
+  const initials = isMyHostProfile
+    ? currentUser?.initials || 'RH'
+    : sampleApt?.hostInitials ||
+      hostName
+        .split(' ')
+        .map((s) => s[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase();
+  const hostBio = isMyHostProfile
+    ? currentUser?.hostProfile?.bio ||
+      'Verified Roamverly Host offering spotless serviced apartments, fast fiber Wi-Fi, and reliable self check-in.'
+    : 'Verified Roamverly Host committed to spotless residences, fast fiber Wi-Fi, and responsive guest care.';
+  const hostAddress = isMyHostProfile
+    ? currentUser?.hostProfile?.address || currentUser?.city || 'India'
+    : sampleApt
+    ? `${sampleApt.neighborhood}, ${sampleApt.city}`
+    : 'India';
+
+  const hostAptIds = new Set(hostListings.map((a) => a.id));
+  const hostReviews = reviews.filter((r) => hostAptIds.has(r.apartmentId) && !r.hiddenByAdmin);
+  const avgRating =
+    hostReviews.length > 0
+      ? (hostReviews.reduce((s, r) => s + r.rating, 0) / hostReviews.length).toFixed(2)
+      : (sampleApt?.hostRating || currentUser?.hostProfile?.rating || 4.9).toFixed(2);
+  const responseRate = isMyHostProfile
+    ? currentUser?.hostProfile?.responseRate || 98
+    : 98;
+  const joinedYear = isMyHostProfile
+    ? currentUser?.hostProfile?.joinedYear || 2024
+    : 2024;
+
+  return (
+    <ScreenWrapper padded={false}>
+      <DemoBanner
+        roleLabel={viewerMode === 'host' ? 'HOST PUBLIC PROFILE' : 'HOST PROFILE'}
+        note="Verified identity, listings & guest reviews"
+        onSwitchRole={() => {
+          logout();
+          router.replace('/(auth)/welcome');
+        }}
+      />
+      <AppHeader
+        title="Host Profile"
+        subtitle={businessName}
+        onBack={() => router.back()}
+        rightAction={
+          viewerMode === 'host' ? (
+            <Button
+              title="Explore Stays"
+              size="sm"
+              variant="gold"
+              icon="compass-outline"
+              onPress={() => {
+                switchRole('guest');
+                router.replace('/(guest)/explore');
+              }}
+            />
+          ) : undefined
+        }
+      />
+
+      <View style={styles.wrap}>
+        <Card style={styles.heroCard}>
+          <View style={styles.heroTop}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{initials}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Badge
+                label="IDENTITY & PAYOUT VERIFIED"
+                icon="shield-checkmark-outline"
+                bg="rgba(233,162,59,0.22)"
+                fg={BrandColors.warmGold}
+              />
+              <Text style={styles.hostName}>{hostName}</Text>
+              <Text style={styles.bizSub}>{businessName}</Text>
+              <Text style={styles.locationLine}>
+                <Ionicons name="location-outline" size={12} color="#CBD5E1" /> {hostAddress}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.statsRow}>
+            <View style={styles.statCell}>
+              <Text style={styles.statVal}>{avgRating} ★</Text>
+              <Text style={styles.statLabel}>Rating</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.statCell}>
+              <Text style={styles.statVal}>{hostReviews.length}</Text>
+              <Text style={styles.statLabel}>Reviews</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.statCell}>
+              <Text style={styles.statVal}>{responseRate}%</Text>
+              <Text style={styles.statLabel}>Response</Text>
+            </View>
+            <View style={styles.statDivider} />
+            <View style={styles.statCell}>
+              <Text style={styles.statVal}>{joinedYear}</Text>
+              <Text style={styles.statLabel}>Joined</Text>
+            </View>
+          </View>
+        </Card>
+
+        <Card style={styles.bioCard}>
+          <Text style={styles.sectionHeading}>About {hostName}</Text>
+          <Text style={styles.bioText}>{hostBio}</Text>
+          <Divider />
+          <View style={styles.trustRow}>
+            <Ionicons name="lock-closed-outline" size={15} color={SemanticColors.success} />
+            <Text style={styles.trustText}>
+              Protected by Roamverly Admin Escrow & Airbnb-style chat privacy
+            </Text>
+          </View>
+          {viewerMode === 'guest' && sampleApt ? (
+            <Button
+              title={`Message ${hostName}`}
+              variant="gold"
+              icon="chatbubble-outline"
+              onPress={() => {
+                const cid = startConversationWithHost(sampleApt.id);
+                router.push({ pathname: '/(guest)/chat/[id]', params: { id: cid } });
+              }}
+              style={{ marginTop: 12 }}
+            />
+          ) : viewerMode === 'host' ? (
+            <View style={styles.hostActionRow}>
+              <Button
+                title="Manage Listings"
+                variant="outline"
+                size="sm"
+                onPress={() => router.push('/(host)/(tabs)/listings')}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Explore Guest App"
+                variant="gold"
+                size="sm"
+                icon="compass-outline"
+                onPress={() => {
+                  switchRole('guest');
+                  router.replace('/(guest)/explore');
+                }}
+                style={{ flex: 1 }}
+              />
+            </View>
+          ) : null}
+        </Card>
+
+        <SectionHeader
+          title={`Explore ${hostName}’s Stays (${hostListings.length})`}
+          actionLabel={viewerMode === 'guest' ? 'Browse All' : '+ Add Stay'}
+          onAction={() =>
+            viewerMode === 'guest'
+              ? router.push('/(guest)/search')
+              : router.push('/(host)/listing-form')
+          }
+        />
+
+        {hostListings.length === 0 ? (
+          <EmptyState
+            icon="business-outline"
+            title="No listings published yet"
+            message="This host does not have any published apartments right now."
+          />
+        ) : (
+          hostListings.map((apt) => (
+            <ApartmentCard
+              key={apt.id}
+              apartment={apt}
+              isSaved={savedIds.includes(apt.id)}
+              onToggleSave={() => toggleSaved(apt.id)}
+              onPress={() =>
+                viewerMode === 'host'
+                  ? router.push({ pathname: '/(host)/listing-form', params: { id: apt.id } })
+                  : router.push({ pathname: '/(guest)/listing/[id]', params: { id: apt.id } })
+              }
+            />
+          ))
+        )}
+
+        {hostReviews.length > 0 ? (
+          <Card style={styles.reviewsCard}>
+            <Text style={styles.sectionHeading}>Recent Guest Reviews ({hostReviews.length})</Text>
+            {hostReviews.slice(0, 4).map((rev, idx) => (
+              <View key={rev.id} style={idx > 0 ? styles.revItemBorder : styles.revItem}>
+                <View style={styles.revHeader}>
+                  <Text style={styles.revGuest}>{rev.guestName}</Text>
+                  <Text style={styles.revStars}>{'★'.repeat(rev.rating)}</Text>
+                </View>
+                <Text style={styles.revComment}>{rev.comment}</Text>
+                <Text style={styles.revDate}>{rev.createdAt}</Text>
+              </View>
+            ))}
+          </Card>
+        ) : null}
+      </View>
+    </ScreenWrapper>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { padding: Spacing.lg, gap: 14 },
+  heroCard: {
+    backgroundColor: BrandColors.deepNavy,
+    borderColor: BrandColors.deepNavy,
+    gap: 14,
+  },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  avatar: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    backgroundColor: BrandColors.warmGold,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 22, fontWeight: '800', color: BrandColors.deepNavy },
+  hostName: { ...Typography.h1, color: BrandColors.white, marginTop: 6 },
+  bizSub: { ...Typography.caption, color: BrandColors.warmGold, fontWeight: '700', marginTop: 2 },
+  locationLine: { ...Typography.caption, color: '#CBD5E1', marginTop: 3 },
+  statsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: Radii.md,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+  },
+  statCell: { flex: 1, alignItems: 'center' },
+  statVal: { fontSize: 15, fontWeight: '800', color: BrandColors.white },
+  statLabel: { fontSize: 11, color: '#CBD5E1', marginTop: 2 },
+  statDivider: { width: 1, height: 24, backgroundColor: 'rgba(255,255,255,0.16)' },
+  bioCard: { gap: 4 },
+  sectionHeading: { ...Typography.h3, color: BrandColors.deepNavy, marginBottom: 4 },
+  bioText: { ...Typography.body, color: BrandColors.charcoal, lineHeight: 20 },
+  trustRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  trustText: { ...Typography.caption, color: SemanticColors.textSecondary, flex: 1 },
+  hostActionRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  reviewsCard: { gap: 10 },
+  revItem: { gap: 4 },
+  revItemBorder: {
+    gap: 4,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: SemanticColors.border,
+  },
+  revHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  revGuest: { ...Typography.bodySemi, color: BrandColors.deepNavy },
+  revStars: { color: BrandColors.warmGold, fontWeight: '800' },
+  revComment: { ...Typography.body, color: BrandColors.charcoal },
+  revDate: { ...Typography.caption, color: SemanticColors.textMuted },
+});
+

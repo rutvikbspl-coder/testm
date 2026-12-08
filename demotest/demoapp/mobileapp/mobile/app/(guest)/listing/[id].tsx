@@ -625,7 +625,12 @@ export default function GuestListingDetailScreen() {
         </Card>
 
         <Text style={styles.sectionTitle}>Your Host</Text>
-        <Card style={styles.hostCard}>
+        <Card
+          onPress={() =>
+            router.push({ pathname: '/(guest)/host/[id]', params: { id: apt.hostId } })
+          }
+          style={styles.hostCard}
+        >
           <View style={styles.hostRow}>
             <View style={styles.hostAvatar}>
               <Text style={styles.hostAvatarText}>{apt.hostInitials}</Text>
@@ -634,6 +639,9 @@ export default function GuestListingDetailScreen() {
               <Text style={styles.hostName}>{apt.hostName}</Text>
               <Text style={styles.hostMeta}>
                 ★ {apt.hostRating.toFixed(1)} Host Rating • Verified Payout Profile
+              </Text>
+              <Text style={[styles.hostMeta, { color: BrandColors.warmGoldDark, fontWeight: '700', marginTop: 2 }]}>
+                Explore Host Profile & Listings →
               </Text>
             </View>
             <Button title="Contact Host" size="sm" variant="outline" onPress={handleContactHost} />

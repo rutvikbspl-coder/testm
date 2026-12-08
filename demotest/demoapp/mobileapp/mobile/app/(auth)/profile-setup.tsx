@@ -75,7 +75,7 @@ export default function ProfileSetupScreen() {
   };
 
   return (
-    <ScreenWrapper keyboardAvoid>
+    <ScreenWrapper padded={false} keyboardAvoid>
       <DemoBanner roleLabel="KYC PROFILE SETUP" note="Verify Aadhaar, PAN & Payout Bank" />
       <AppHeader
         title="Complete Profile & KYC"
@@ -184,7 +184,7 @@ export default function ProfileSetupScreen() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingTop: Spacing.lg },
+  wrap: { padding: Spacing.lg },
   row: { flexDirection: 'row', gap: 10 },
   docBtn: {
     flexDirection: 'row',

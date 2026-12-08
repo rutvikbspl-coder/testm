@@ -12,10 +12,11 @@ import {
 } from '../../../src/components/UI';
 import { useAppState } from '../../../src/store/AppStateContext';
 import { BrandColors, BrandMeta, Radii, SemanticColors, Spacing, Typography } from '../../../src/theme/tokens';
+import { getChatPrivacyState } from '../../../src/utils/chatPrivacy';
 import { formatDateTime } from '../../../src/utils/format';
 
 export default function GuestMessagesScreen() {
-  const { conversations, currentUser, logout } = useAppState();
+  const { conversations, bookings, currentUser, logout } = useAppState();
   const [showSupportDetails, setShowSupportDetails] = useState(false);
   const guestId = currentUser?.id || 'usr_guest_01';
   const guestThreads = conversations.filter((c) => c.guestId === guestId);
@@ -43,6 +44,12 @@ export default function GuestMessagesScreen() {
         ) : (
           guestThreads.map((conv) => {
             const last = conv.messages[conv.messages.length - 1];
+            const linkedBkg = bookings.find(
+              (b) =>
+                (conv.bookingReference && b.reference === conv.bookingReference) ||
+                (b.apartmentId === conv.apartmentId && b.guestId === conv.guestId)
+            );
+            const privacy = getChatPrivacyState(linkedBkg);
             return (
               <Card
                 key={conv.id}
@@ -71,6 +78,11 @@ export default function GuestMessagesScreen() {
                     <Text style={styles.apt}>
                       {conv.apartmentTitle}
                       {conv.bookingReference ? ` • ${conv.bookingReference}` : ''}
+                      {privacy.phase === 'checked_in'
+                        ? ' • Contact Unlocked'
+                        : privacy.phase === 'post_checkout'
+                        ? ' • # Removed'
+                        : ' • Privacy Protected'}
                     </Text>
                     <View style={styles.msgRow}>
                       <Text style={styles.preview} numberOfLines={1}>

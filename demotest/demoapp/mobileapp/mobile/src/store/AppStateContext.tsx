@@ -50,6 +50,7 @@ import {
   getStayScheduleInfo,
   resolveUnitGuide,
 } from '../utils/checkIn';
+import { getChatPrivacyState, validateChatMessage } from '../utils/chatPrivacy';
 
 const INITIAL_QUICK_TEMPLATES: QuickReplyTemplate[] = [
   {
@@ -152,7 +153,13 @@ interface AppStateContextValue {
     businessName: string,
     address: string,
     payoutBankLabel: string,
-    kyc?: Omit<HostOnboardingConfig, 'businessName' | 'address' | 'payoutBankLabel'>
+    kyc?: Omit<HostOnboardingConfig, 'businessName' | 'address' | 'payoutBankLabel'>,
+    options?: {
+      bio?: string;
+      contactPhone?: string;
+      kycVerification?: KycVerificationInfo;
+      firstListing?: Partial<ApartmentListing> & { unitCount?: number };
+    }
   ) => void;
   updateProfile: (patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'marketingOptIn' | 'pushOptIn'>>) => void;
   updateHostProfile: (patch: Partial<Pick<HostProfile, 'businessName' | 'bio' | 'address' | 'payoutBankLabel'>>) => void;
@@ -306,7 +313,7 @@ interface AppStateContextValue {
     text: string,
     attachmentLabel?: string,
     explicitRole?: 'guest' | 'host'
-  ) => void;
+  ) => { ok: boolean; error?: string };
   startConversationWithHost: (apartmentId: string) => string;
   startConversationForBooking: (bookingId: string) => string;
   markConversationRead: (conversationId: string, explicitRole?: 'guest' | 'host') => void;
@@ -733,19 +740,35 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     businessName: string,
     address: string,
     payoutBankLabel: string,
-    kyc?: Omit<HostOnboardingConfig, 'businessName' | 'address' | 'payoutBankLabel'>
+    kyc?: Omit<HostOnboardingConfig, 'businessName' | 'address' | 'payoutBankLabel'>,
+    options?: {
+      bio?: string;
+      contactPhone?: string;
+      kycVerification?: KycVerificationInfo;
+      firstListing?: Partial<ApartmentListing> & { unitCount?: number };
+    }
   ) => {
+    const resolvedHostId = currentUser?.hostProfile?.id || `host_${currentUser?.id || Date.now()}`;
+    const resolvedHostName = currentUser?.name || 'Roamverly Host';
+    const resolvedInitials = currentUser?.initials || 'RH';
+    const resolvedPhone = options?.contactPhone?.trim() || currentUser?.phone || '+91 98450 11223';
+
     setCurrentUser((prev) => {
       if (!prev) return prev;
-      const hostId = prev.hostProfile?.id || 'host_01';
+      const hostId = prev.hostProfile?.id || resolvedHostId;
       return {
         ...prev,
         roles: Array.from(new Set([...prev.roles, 'host'])),
+        kycVerification: options?.kycVerification || prev.kycVerification,
         hostProfile: {
           id: hostId,
           businessName: businessName.trim() || `${prev.name} Residences`,
-          bio: 'Roamverly Host offering verified apartments with clear house rules and reliable check-in.',
+          bio:
+            options?.bio?.trim() ||
+            'Roamverly Host offering verified apartments with clear house rules and reliable check-in.',
           address: address.trim(),
+          contactPhone: resolvedPhone,
+          contactEmail: prev.email,
           verificationStatus: 'verified',
           payoutBankLabel: payoutBankLabel.trim() || 'HDFC Bank •••• 4821 (Demo Route)',
           routeAccountId: 'acc_route_demo_new',
@@ -763,10 +786,103 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         },
       };
     });
+
+    if (options?.firstListing) {
+      const l = options.firstListing;
+      const aptId = `apt_${Date.now()}`;
+      const unitCount = Math.max(1, Math.min(12, l.unitCount || 1));
+      const building = l.buildingName?.trim() || businessName.trim() || 'Roamverly Suites';
+      const units = Array.from({ length: unitCount }, (_, idx) => ({
+        id: `unit_${Date.now()}_${idx + 1}`,
+        apartmentId: aptId,
+        unitCode: `${building} • ${101 + idx}`,
+        floor: `${Math.floor(idx / 4) + 1}st Floor`,
+        status: 'active' as const,
+      }));
+      const newApt: ApartmentListing = {
+        id: aptId,
+        hostId: resolvedHostId,
+        hostName: resolvedHostName,
+        hostInitials: resolvedInitials,
+        hostPhone: resolvedPhone,
+        hostRating: 5.0,
+        title: l.title?.trim() || `${businessName.trim() || resolvedHostName} Suite`,
+        subtitle: l.subtitle?.trim() || `${l.category || 'Serviced Loft'} in ${l.neighborhood || l.city || 'Bengaluru'}`,
+        category: l.category || 'Serviced Loft',
+        city: l.city?.trim() || 'Bengaluru',
+        neighborhood: l.neighborhood?.trim() || 'Central',
+        address: l.address?.trim() || address.trim(),
+        mapCoords: l.mapCoords || { xPercent: 46, yPercent: 58, lat: 12.9716, lng: 77.5946 },
+        buildingName: building,
+        unitCategoryLabel: l.unitCategoryLabel?.trim() || 'Serviced Apartment',
+        nightlyRatePaise: l.nightlyRatePaise || 450000,
+        weekendRatePaise: l.weekendRatePaise || 520000,
+        cleaningFeePaise: l.cleaningFeePaise ?? 50000,
+        securityDepositPaise: l.securityDepositPaise ?? 0,
+        longStayDiscountPct: l.longStayDiscountPct ?? 10,
+        minNights: l.minNights || 1,
+        maxNights: l.maxNights || 30,
+        advanceNoticeDays: l.advanceNoticeDays ?? 0,
+        instantBook: l.instantBook ?? true,
+        maxGuests: l.maxGuests || 2,
+        bedrooms: l.bedrooms || 1,
+        bathrooms: l.bathrooms || 1,
+        rooms: l.rooms || (l.bedrooms || 1) + 1,
+        rating: 5.0,
+        reviewCount: 0,
+        cancellationPolicy: l.cancellationPolicy || 'Flexible',
+        checkInTime: l.checkInTime || '14:00',
+        checkOutTime: l.checkOutTime || '11:00',
+        autoCheckInOut: l.autoCheckInOut ?? true,
+        description:
+          l.description?.trim() ||
+          'Verified Roamverly apartment with high-speed Wi-Fi, curated essentials, and keyless check-in.',
+        amenities:
+          l.amenities && l.amenities.length > 0
+            ? l.amenities
+            : ['300 Mbps Fiber Wi-Fi', 'Air Conditioning', 'Full Kitchen', 'Smart Keyless Lock'],
+        houseRules:
+          l.houseRules && l.houseRules.length > 0
+            ? l.houseRules
+            : ['No smoking indoors', 'Quiet hours after 22:30', 'Government ID verified via Roamverly KYC'],
+        checkInGuide: l.checkInGuide || {
+          accessMethod: 'Smart Keyless Lock',
+          accessCode: '1408#',
+          wifiName: 'Roamverly_Host_WiFi',
+          wifiPassword: 'StayWelcome26',
+          arrivalNotes: 'Self check-in details unlock automatically after payment confirmation.',
+        },
+        galleryImages:
+          l.galleryImages && l.galleryImages.length > 0
+            ? l.galleryImages
+            : ['https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=1000&q=80'],
+        featured: false,
+        status: l.status || 'published',
+        units,
+        calendarOverrides: {},
+      };
+      setApartments((prev) => [newApt, ...prev]);
+    }
+
+    if (appMode === 'live') {
+      void roamverlyApi
+        .hostOnboarding({
+          businessName: businessName.trim(),
+          address: address.trim(),
+          contactPhone: resolvedPhone,
+          bio: options?.bio?.trim() || '',
+          routeAccountId: 'acc_route_live_pending',
+          payoutBankLabel: payoutBankLabel.trim(),
+        })
+        .catch(() => undefined);
+    }
+
     setActiveRole('host');
     showToast(
-      'Host Onboarding Verified',
-      'Your KYC, property docs & payout bank are now active.',
+      'Host Account Activated',
+      options?.firstListing
+        ? `Welcome Host! "${options.firstListing.title || businessName}" is ${options.firstListing.status === 'draft' ? 'saved as draft' : 'now live'}.`
+        : 'Your KYC, property docs & payout bank are now active.',
       'success',
       '/(host)/dashboard'
     );
@@ -885,6 +1001,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       guestName: currentUser?.name || 'Demo Guest',
       guestEmail: currentUser?.email || 'guest.demo@roamverly.example',
       guestPhone: currentUser?.phone || '+91 98450 11223',
+      guestCity: currentUser?.city || 'Bengaluru',
+      guestKyc: currentUser?.kycVerification || {
+        idType: 'Aadhaar',
+        idNumberMasked: 'XXXX-XXXX-4829',
+        documentFileName: 'Aadhaar_KYC_Verified.pdf',
+        selfieVerified: true,
+        status: 'verified',
+        verifiedAt: new Date().toISOString(),
+      },
       hostId: apt.hostId,
       hostName: apt.hostName,
       checkInDate: input.checkInDate,
@@ -1419,6 +1544,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       hostId: currentUser?.hostProfile?.id || 'host_01',
       hostName: currentUser?.name || 'Meera Nair',
       hostInitials: currentUser?.initials || 'MN',
+      hostPhone: currentUser?.hostProfile?.contactPhone || currentUser?.phone || '+91 98201 44556',
       hostRating: currentUser?.hostProfile?.rating || 4.9,
       title: listing.title || 'New Roamverly Residence',
       subtitle: listing.subtitle || 'Modern serviced apartment ready for travelers',
@@ -2618,9 +2744,28 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     text: string,
     attachmentLabel?: string,
     explicitRole?: 'guest' | 'host'
-  ) => {
+  ): { ok: boolean; error?: string } => {
     const trimmed = text.trim();
-    if (!trimmed && !attachmentLabel) return;
+    if (!trimmed && !attachmentLabel) return { ok: false, error: 'Empty message' };
+
+    const thread = conversations.find((c) => c.id === conversationId);
+    const linkedBooking = thread
+      ? bookings.find(
+          (b) =>
+            (thread.bookingReference && b.reference === thread.bookingReference) ||
+            (b.apartmentId === thread.apartmentId && b.guestId === thread.guestId)
+        )
+      : undefined;
+    const privacyState = getChatPrivacyState(linkedBooking);
+    const validation = validateChatMessage(trimmed, attachmentLabel, privacyState);
+    if (!validation.allowed) {
+      const errorMsg =
+        validation.reason ||
+        'Message blocked by Roamverly Airbnb-style chat privacy policy.';
+      showToast('Chat Safety Restriction', errorMsg, 'danger');
+      return { ok: false, error: errorMsg };
+    }
+
     const senderRole: 'guest' | 'host' = explicitRole || (activeRole === 'host' ? 'host' : 'guest');
     const senderName = currentUser?.name || (senderRole === 'host' ? 'Meera Nair' : 'Aarav Kulkarni');
     const nowIso = new Date().toISOString();
@@ -2678,6 +2823,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         );
       }, 900);
     }
+    return { ok: true };
   };
 
   const startConversationWithHost = (apartmentId: string): string => {

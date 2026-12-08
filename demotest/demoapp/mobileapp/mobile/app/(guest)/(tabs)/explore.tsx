@@ -21,9 +21,10 @@ const CATEGORIES: ('All' | PropertyCategory)[] = [
 ];
 
 export default function GuestExploreScreen() {
-  const { apartments, bookings, savedIds, toggleSaved, notifications, currentUser, logout } =
+  const { apartments, bookings, savedIds, toggleSaved, notifications, currentUser, switchRole, logout } =
     useAppState();
   const [selectedCategory, setSelectedCategory] = useState<'All' | PropertyCategory>('All');
+  const isAlsoHost = Boolean(currentUser?.roles.includes('host'));
 
   const unreadNotifs = notifications.filter((n) => n.recipientRole === 'guest' && !n.read).length;
 
@@ -60,18 +61,36 @@ export default function GuestExploreScreen() {
 
       <View style={styles.topBar}>
         <RoamverlyWordmark size="sm" />
-        <TouchableOpacity
-          onPress={() => router.push('/(guest)/notifications')}
-          style={styles.bellBtn}
-          accessibilityLabel="Notifications"
-        >
-          <Ionicons name="notifications-outline" size={22} color={BrandColors.deepNavy} />
-          {unreadNotifs > 0 ? (
-            <View style={styles.bellDot}>
-              <Text style={styles.bellDotText}>{unreadNotifs}</Text>
-            </View>
-          ) : null}
-        </TouchableOpacity>
+        <View style={styles.topActions}>
+          <TouchableOpacity
+            onPress={() => {
+              if (isAlsoHost) {
+                switchRole('host');
+                router.replace('/(host)/dashboard');
+              } else {
+                router.push('/(guest)/become-host');
+              }
+            }}
+            style={styles.hostModePill}
+          >
+            <Ionicons name="key-outline" size={14} color={BrandColors.deepNavy} />
+            <Text style={styles.hostModeText}>
+              {isAlsoHost ? 'Switch to hosting' : 'Become a Host'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => router.push('/(guest)/notifications')}
+            style={styles.bellBtn}
+            accessibilityLabel="Notifications"
+          >
+            <Ionicons name="notifications-outline" size={22} color={BrandColors.deepNavy} />
+            {unreadNotifs > 0 ? (
+              <View style={styles.bellDot}>
+                <Text style={styles.bellDotText}>{unreadNotifs}</Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+        </View>
       </View>
 
       <View style={styles.content}>
@@ -215,6 +234,27 @@ const styles = StyleSheet.create({
     backgroundColor: BrandColors.white,
     borderBottomWidth: 1,
     borderBottomColor: SemanticColors.border,
+  },
+  topActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  hostModePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: Radii.pill,
+    backgroundColor: BrandColors.warmGoldSoft,
+    borderWidth: 1,
+    borderColor: BrandColors.warmGold,
+  },
+  hostModeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BrandColors.deepNavy,
   },
   bellBtn: {
     width: 40,
