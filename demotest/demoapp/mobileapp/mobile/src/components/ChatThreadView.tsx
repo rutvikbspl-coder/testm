@@ -18,6 +18,7 @@ import { useAppState } from '../store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../theme/tokens';
 import { AppHeader, Badge, Button, DemoBanner, InputField } from './UI';
 import { copyToClipboard, formatCheckInGuideText } from '../utils/checkIn';
+import { pickAndUploadImage } from '../utils/cloudinary';
 import {
   CHAT_PRIVACY_CASE_STUDY,
   getChatPrivacyState,
@@ -66,6 +67,7 @@ export function ChatThreadView({
   const [newTplTitle, setNewTplTitle] = useState('');
   const [newTplBody, setNewTplBody] = useState('');
   const [copiedPhone, setCopiedPhone] = useState(false);
+  const [uploadingChatImg, setUploadingChatImg] = useState(false);
   const listRef = useRef<FlatList>(null);
 
   const thread = conversations.find((c) => c.id === conversationId);
@@ -488,6 +490,38 @@ export function ChatThreadView({
                   </View>
                 </TouchableOpacity>
               ))}
+              <TouchableOpacity
+                disabled={uploadingChatImg}
+                onPress={async () => {
+                  setUploadingChatImg(true);
+                  try {
+                    const res = await pickAndUploadImage({
+                      folder: 'roamverly/chat-stay-photos',
+                      appMode,
+                    });
+                    if (res) {
+                      handleTryAttachment(`StayPhoto_${res.fileName}`);
+                    }
+                  } catch (err) {
+                    showToast(
+                      'Upload Failed',
+                      err instanceof Error ? err.message : 'Unable to pick photo.',
+                      'danger'
+                    );
+                  } finally {
+                    setUploadingChatImg(false);
+                  }
+                }}
+                style={styles.safeAttachChip}
+              >
+                <Ionicons name="cloud-upload-outline" size={14} color={BrandColors.deepNavy} />
+                <View>
+                  <Text style={styles.safeAttachTitle}>
+                    {uploadingChatImg ? 'Uploading...' : 'Upload Stay Photo'}
+                  </Text>
+                  <Text style={styles.safeAttachKind}>Cloudinary (No IDs)</Text>
+                </View>
+              </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => handleTryAttachment('Aadhaar_Front_Back.pdf')}
                 style={styles.blockedAttachChip}

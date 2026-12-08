@@ -1,20 +1,24 @@
 import React, { useState } from 'react';
-import { View, Text, Switch, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, Switch, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { AppHeader, Button, Card, DemoBanner, InputField, ScreenWrapper } from '../../src/components/UI';
 import { useAppState } from '../../src/store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../src/theme/tokens';
+import { pickAndUploadImage } from '../../src/utils/cloudinary';
 
 export default function ProfileSetupScreen() {
   const { email } = useLocalSearchParams<{ email?: string }>();
-  const { loginWithEmailOtp } = useAppState();
+  const { appMode, loginWithEmailOtp, showToast } = useAppState();
 
   const [name, setName] = useState('Riya Deshpande');
   const [phone, setPhone] = useState('+91 98450 22334');
   const [city, setCity] = useState('Bengaluru');
+  const [avatarUrl, setAvatarUrl] = useState('');
   const [aadhaar, setAadhaar] = useState('5482-9104-7732');
   const [idUploaded, setIdUploaded] = useState(true);
+  const [idDocUrl, setIdDocUrl] = useState('');
+  const [uploading, setUploading] = useState<string | null>(null);
   const [alsoHost, setAlsoHost] = useState(false);
   const [businessName, setBusinessName] = useState('Deshpande Serviced Homes');
   const [propertyAddress, setPropertyAddress] = useState('Indiranagar, Bengaluru');
@@ -61,10 +65,12 @@ export default function ProfileSetupScreen() {
         : undefined,
       {
         phone: phone.trim(),
+        avatarUrl: avatarUrl || undefined,
         kycVerification: {
           idType: 'Aadhaar',
           idNumberMasked: `XXXX-XXXX-${last4}`,
           documentFileName: 'Aadhaar_Front_Back.pdf',
+          documentUrl: idDocUrl || undefined,
           selfieVerified: true,
           status: 'verified',
           verifiedAt: new Date().toISOString(),
@@ -84,6 +90,45 @@ export default function ProfileSetupScreen() {
       />
       <View style={styles.wrap}>
         <Card>
+          <View style={styles.avatarRow}>
+            {avatarUrl ? (
+              <Image source={{ uri: avatarUrl }} style={styles.avatarImg} />
+            ) : (
+              <View style={styles.avatarBox}>
+                <Ionicons name="person-outline" size={22} color={BrandColors.deepNavy} />
+              </View>
+            )}
+            <Button
+              title={
+                uploading === 'avatar'
+                  ? 'Uploading...'
+                  : avatarUrl
+                  ? 'Change Profile Photo'
+                  : 'Upload Profile Photo (Cloudinary)'
+              }
+              size="sm"
+              variant="outline"
+              icon="cloud-upload-outline"
+              loading={uploading === 'avatar'}
+              onPress={async () => {
+                setUploading('avatar');
+                try {
+                  const res = await pickAndUploadImage({
+                    folder: 'roamverly/avatars',
+                    aspect: [1, 1],
+                    appMode,
+                  });
+                  if (res) {
+                    setAvatarUrl(res.url);
+                    showToast('Photo Uploaded', 'Profile picture ready.', 'success');
+                  }
+                } finally {
+                  setUploading(null);
+                }
+              }}
+              style={{ flex: 1 }}
+            />
+          </View>
           <InputField
             label="Full Name (as on Aadhaar)"
             value={name}
@@ -106,7 +151,22 @@ export default function ProfileSetupScreen() {
             placeholder="5482-9104-7732"
           />
           <TouchableOpacity
-            onPress={() => setIdUploaded((v) => !v)}
+            onPress={async () => {
+              setUploading('kyc');
+              try {
+                const res = await pickAndUploadImage({
+                  folder: 'roamverly/kyc',
+                  appMode,
+                });
+                if (res) {
+                  setIdDocUrl(res.url);
+                  setIdUploaded(true);
+                  showToast('KYC Photo Uploaded', res.fileName, 'success');
+                }
+              } finally {
+                setUploading(null);
+              }
+            }}
             style={[styles.docBtn, idUploaded && styles.docBtnDone]}
           >
             <Ionicons
@@ -115,7 +175,13 @@ export default function ProfileSetupScreen() {
               color={idUploaded ? SemanticColors.success : BrandColors.deepNavy}
             />
             <Text style={styles.docText}>
-              {idUploaded ? 'Aadhaar Front & Back Uploaded ✓' : 'Upload Aadhaar Front & Back'}
+              {uploading === 'kyc'
+                ? 'Uploading Aadhaar image...'
+                : idDocUrl
+                ? 'Aadhaar Photo Uploaded (Cloudinary) ✓'
+                : idUploaded
+                ? 'Aadhaar Front & Back Ready (Tap to Upload Photo)'
+                : 'Upload Aadhaar Front & Back (Cloudinary)'}
             </Text>
           </TouchableOpacity>
 
@@ -185,6 +251,16 @@ export default function ProfileSetupScreen() {
 
 const styles = StyleSheet.create({
   wrap: { padding: Spacing.lg },
+  avatarRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
+  avatarImg: { width: 52, height: 52, borderRadius: 26 },
+  avatarBox: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: BrandColors.warmGoldSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   row: { flexDirection: 'row', gap: 10 },
   docBtn: {
     flexDirection: 'row',

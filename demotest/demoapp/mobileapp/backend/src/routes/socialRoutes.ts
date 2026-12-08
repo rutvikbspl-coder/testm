@@ -13,11 +13,25 @@ import {
 } from '../models/Social';
 import {
   createCloudinaryUploadSignature,
+  getLocalUploadedMedia,
   sendExpoPushToUser,
+  uploadImageAsset,
 } from '../services/mediaPushService';
 
 export function createSocialRouter(getIO: () => SocketIOServer | null) {
   const router = Router();
+
+  // Public read route for uploaded test media files (matches Cloudinary public CDN image behavior)
+  router.get('/media/files/:id', (req, res) => {
+    const file = getLocalUploadedMedia(String(req.params.id || ''));
+    if (!file) {
+      throw new AppError(404, 'MEDIA_NOT_FOUND', 'Uploaded image not found');
+    }
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(file.buffer);
+  });
+
   router.use(requireAuth);
 
   router.get('/conversations', async (req, res) => {
@@ -196,6 +210,20 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
     const folder = String(req.body?.folder || 'roamverly/properties');
     const signed = createCloudinaryUploadSignature(folder);
     res.json(signed);
+  });
+
+  router.post('/media/upload', async (req, res) => {
+    const dataUri = String(req.body?.dataUri || '').trim();
+    const folder = String(req.body?.folder || 'roamverly/uploads');
+    const fileName = String(req.body?.fileName || `upload_${Date.now()}.jpg`);
+    if (!dataUri) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'dataUri image payload is required');
+    }
+    const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+    const host = req.get('host') || 'localhost:4000';
+    const publicBaseUrl = `${protocol}://${host}`;
+    const uploaded = await uploadImageAsset({ dataUri, folder, fileName, publicBaseUrl });
+    res.status(201).json(uploaded);
   });
 
   return router;

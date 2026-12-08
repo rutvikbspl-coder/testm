@@ -109,7 +109,17 @@ interface AppStateContextValue {
   setAppMode: (mode: 'demo' | 'live') => void;
   syncLiveData: (roleOverride?: UserRole) => Promise<void>;
   requestOtpLive: (email: string) => Promise<{ devOtpHint?: string }>;
-  verifyOtpLive: (email: string, code: string, name?: string, city?: string) => Promise<void>;
+  verifyOtpLive: (
+    email: string,
+    code: string,
+    extra?: {
+      name?: string;
+      city?: string;
+      phone?: string;
+      avatarUrl?: string;
+      kycVerification?: KycVerificationInfo;
+    }
+  ) => Promise<UserRole>;
   loginAdminLive: (email: string, password: string) => Promise<void>;
   currentUser: UserAccount | null;
   activeRole: UserRole;
@@ -144,7 +154,7 @@ interface AppStateContextValue {
     name?: string,
     city?: string,
     hostConfig?: HostOnboardingConfig,
-    extra?: { phone?: string; kycVerification?: KycVerificationInfo }
+    extra?: { phone?: string; avatarUrl?: string; kycVerification?: KycVerificationInfo }
   ) => void;
   logout: () => void;
   resetDemoData: () => void;
@@ -161,7 +171,7 @@ interface AppStateContextValue {
       firstListing?: Partial<ApartmentListing> & { unitCount?: number };
     }
   ) => void;
-  updateProfile: (patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'marketingOptIn' | 'pushOptIn'>>) => void;
+  updateProfile: (patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'avatarUrl' | 'marketingOptIn' | 'pushOptIn'>>) => void;
   updateHostProfile: (patch: Partial<Pick<HostProfile, 'businessName' | 'bio' | 'address' | 'payoutBankLabel'>>) => void;
 
   // Guest interactions
@@ -170,6 +180,15 @@ interface AppStateContextValue {
   removeFromCollection: (collectionId: string, apartmentId: string) => void;
   createCollection: (name: string) => void;
   createBooking: (input: CreateBookingInput) => BookingRecord;
+  createBookingLive: (input: CreateBookingInput) => Promise<BookingRecord>;
+  processRazorpayLive: (params: {
+    bookingId: string;
+    method: 'UPI' | 'Card' | 'NetBanking';
+    outcome: 'captured' | 'pending' | 'failed';
+    orderId?: string;
+    paymentId?: string;
+    signature?: string;
+  }) => Promise<void>;
   simulateRazorpayPayment: (
     bookingId: string,
     method: 'UPI' | 'Card' | 'NetBanking',
@@ -488,6 +507,88 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
+      if (role === 'guest') {
+        const [bkgRes, payHistRes] = await Promise.all([
+          roamverlyApi.getGuestBookings().catch(() => null),
+          roamverlyApi.getGuestPaymentsHistory().catch(() => null),
+        ]);
+        const apiBookings = bkgRes?.data?.items || [];
+        if (apiBookings.length > 0) {
+          setBookings(
+            apiBookings.map((b: Record<string, any>) => ({
+              id: String(b._id),
+              reference: b.reference,
+              apartmentId: String(b.apartmentId?._id || b.apartmentId),
+              apartmentTitle: b.apartmentId?.title || 'Roamverly Stay',
+              apartmentCity: b.apartmentId?.city || 'Bengaluru',
+              apartmentImage:
+                b.apartmentId?.galleryImages?.[0] ||
+                'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=1000&q=80',
+              unitId: b.unitId ? String(b.unitId) : undefined,
+              unitCode: b.unitCode,
+              guestId: String(b.guestUserId),
+              guestName: b.guestSnapshot?.name || currentUser?.name || 'Guest',
+              guestEmail: b.guestSnapshot?.email || currentUser?.email || '',
+              guestPhone: b.guestSnapshot?.phone || currentUser?.phone || '+91 98450 11223',
+              hostId: String(b.hostUserId),
+              hostName: 'Verified Host',
+              checkInDate: b.checkInDate,
+              checkOutDate: b.checkOutDate,
+              nights: b.nights || 1,
+              adults: b.adults || 1,
+              children: b.children || 0,
+              specialRequests: b.specialRequests,
+              bookingMode: b.bookingMode || 'instant',
+              status: b.status,
+              paymentStatus: b.paymentStatus,
+              refundStatus: b.refundStatus || 'none',
+              settlementStatus: b.settlementStatus || 'held',
+              grossAmountPaise: b.grossAmountPaise,
+              nightlySubtotalPaise: b.nightlySubtotalPaise || b.grossAmountPaise,
+              cleaningFeePaise: b.cleaningFeePaise || 0,
+              discountPaise: b.discountPaise || 0,
+              guestServiceFeePaise: 0,
+              commissionPaise: b.commissionPaise || 0,
+              gatewayFeePaise: b.gatewayFeePaise || 0,
+              hostPayablePaise: b.hostPayablePaise || 0,
+              refundAmountPaise: b.refundAmountPaise || 0,
+              cancellationPolicySnapshot: b.cancellationPolicySnapshot || 'Flexible',
+              createdAt: b.createdAt,
+              reviewed: Boolean(b.reviewed),
+            }))
+          );
+        }
+        const apiPays = payHistRes?.data?.items || [];
+        if (apiPays.length > 0) {
+          setPayments(
+            apiPays.map((p: Record<string, any>) => ({
+              id: String(p._id),
+              bookingId: String(p.bookingId),
+              bookingReference: p.bookingReference,
+              guestId: String(p.guestUserId),
+              guestName: currentUser?.name || 'Guest',
+              hostId: String(p.hostUserId),
+              hostName: 'Verified Host',
+              method: p.method || 'UPI',
+              status: p.status,
+              grossAmountPaise: p.grossAmountPaise,
+              commissionPaise: p.commissionPaise || 0,
+              gatewayFeePaise: p.gatewayFeePaise || 0,
+              hostPayablePaise: p.hostPayablePaise || 0,
+              refundAmountPaise: p.refundAmountPaise || 0,
+              refundStatus: p.refundStatus || 'none',
+              settlementStatus: p.settlementStatus || 'held',
+              releaseEligibilityLabel:
+                p.settlementStatus === 'settled' ? 'Settled' : 'Held • Checkout + 8h',
+              providerOrderId: p.providerOrderId,
+              providerPaymentId: p.providerPaymentId || '',
+              createdAt: p.createdAt,
+              isDemo: Boolean(p.isDemo),
+            }))
+          );
+        }
+      }
+
       if (role === 'admin') {
         const payRes = await roamverlyApi.getAdminPaymentsList();
         const items = payRes.data?.items || [];
@@ -576,8 +677,26 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return { devOtpHint: data?.devOtpHint };
   };
 
-  const verifyOtpLive = async (email: string, code: string, name?: string, city?: string) => {
-    const { data } = await roamverlyApi.verifyEmailOtp({ email, code, name, city });
+  const verifyOtpLive = async (
+    email: string,
+    code: string,
+    extra?: {
+      name?: string;
+      city?: string;
+      phone?: string;
+      avatarUrl?: string;
+      kycVerification?: KycVerificationInfo;
+    }
+  ): Promise<UserRole> => {
+    const { data } = await roamverlyApi.verifyEmailOtp({
+      email,
+      code,
+      name: extra?.name,
+      city: extra?.city,
+      phone: extra?.phone,
+      avatarUrl: extra?.avatarUrl,
+      kycVerification: extra?.kycVerification as Record<string, unknown> | undefined,
+    });
     await saveAuthTokens(data.accessToken, data.refreshToken);
     const u = data.user;
     const initials = String(u.name || 'RV')
@@ -590,18 +709,40 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       id: String(u.id),
       name: u.name,
       email: u.email,
-      phone: u.phone || '+91 98000 12345',
-      city: u.city || 'Bengaluru',
+      phone: u.phone || extra?.phone || '+91 98000 12345',
+      city: u.city || extra?.city || 'Bengaluru',
+      avatarUrl: u.avatarUrl || extra?.avatarUrl || '',
       avatarColor: '#14213D',
       initials,
       roles: u.roles || ['guest'],
       isDemo: false,
       marketingOptIn: true,
       pushOptIn: true,
+      kycVerification: u.kycVerification || extra?.kycVerification,
+      hostProfile: u.hostProfile
+        ? {
+            id: String(u.hostProfile._id || u.hostProfile.id),
+            businessName: u.hostProfile.businessName,
+            bio: u.hostProfile.bio || '',
+            address: u.hostProfile.address,
+            contactPhone: u.hostProfile.contactPhone,
+            contactEmail: u.email,
+            verificationStatus: u.hostProfile.verificationStatus || 'verified',
+            payoutBankLabel: u.hostProfile.payoutBankLabel || '',
+            routeAccountId: u.hostProfile.routeAccountId || '',
+            payoutReady: Boolean(u.hostProfile.payoutReady),
+            rating: u.hostProfile.rating || 4.9,
+            reviewCount: u.hostProfile.reviewCount || 0,
+            responseRate: 98,
+            joinedYear: 2026,
+          }
+        : undefined,
     });
     const nextRole: UserRole = u.roles?.includes('host') ? 'host' : 'guest';
     setActiveRole(nextRole);
+    setHasSeenOnboarding(true);
     await syncLiveData(nextRole);
+    return nextRole;
   };
 
   const loginAdminLive = async (email: string, password: string) => {
@@ -642,7 +783,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     name?: string,
     city?: string,
     hostConfig?: HostOnboardingConfig,
-    extra?: { phone?: string; kycVerification?: KycVerificationInfo }
+    extra?: { phone?: string; avatarUrl?: string; kycVerification?: KycVerificationInfo }
   ) => {
     const cleanName = name?.trim() || email.split('@')[0].replace(/[._]/g, ' ');
     const initials = cleanName
@@ -658,6 +799,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       email: email.trim().toLowerCase(),
       phone: extra?.phone?.trim() || '+91 98000 12345',
       city: city?.trim() || 'Bengaluru',
+      avatarUrl: extra?.avatarUrl || '',
       avatarColor: '#14213D',
       initials,
       roles: hostConfig ? ['guest', 'host'] : ['guest'],
@@ -889,7 +1031,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateProfile = (
-    patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'marketingOptIn' | 'pushOptIn'>>
+    patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'avatarUrl' | 'marketingOptIn' | 'pushOptIn'>>
   ) => {
     setCurrentUser((prev) => (prev ? { ...prev, ...patch } : prev));
     if (appMode === 'live') {
@@ -1067,6 +1209,112 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     );
 
     return newBooking;
+  };
+
+  const createBookingLive = async (input: CreateBookingInput): Promise<BookingRecord> => {
+    if (appMode === 'live' && !currentUser?.isDemo) {
+      try {
+        const apt = apartments.find((a) => a.id === input.apartmentId) || apartments[0];
+        const { data } = await roamverlyApi.createBooking({
+          apartmentId: input.apartmentId,
+          checkInDate: input.checkInDate,
+          checkOutDate: input.checkOutDate,
+          adults: input.adults,
+          children: input.children,
+          specialRequests: input.specialRequests,
+          promoCode: input.promoCode,
+          preferredUnitId: input.unitId,
+        });
+        const b = data?.booking;
+        if (b?._id) {
+          const mapped: BookingRecord = {
+            id: String(b._id),
+            reference: b.reference,
+            apartmentId: String(b.apartmentId),
+            apartmentTitle: apt.title,
+            apartmentCity: apt.city,
+            apartmentImage: apt.galleryImages[0],
+            unitId: b.unitId ? String(b.unitId) : input.unitId,
+            unitCode: b.unitCode,
+            guestId: String(b.guestUserId),
+            guestName: currentUser?.name || b.guestSnapshot?.name || 'Guest',
+            guestEmail: currentUser?.email || b.guestSnapshot?.email || '',
+            guestPhone: currentUser?.phone || b.guestSnapshot?.phone || '+91 98450 11223',
+            guestCity: currentUser?.city || 'Bengaluru',
+            guestKyc: currentUser?.kycVerification,
+            hostId: String(b.hostUserId),
+            hostName: apt.hostName,
+            checkInDate: b.checkInDate,
+            checkOutDate: b.checkOutDate,
+            nights: b.nights,
+            adults: b.adults,
+            children: b.children,
+            specialRequests: b.specialRequests,
+            promoCode: input.promoCode?.trim().toUpperCase() || undefined,
+            bookingMode: b.bookingMode || (apt.instantBook ? 'instant' : 'request'),
+            autoCheckInOut: apt.autoCheckInOut ?? true,
+            status: b.status,
+            paymentStatus: b.paymentStatus,
+            refundStatus: b.refundStatus || 'none',
+            settlementStatus: b.settlementStatus || 'held',
+            grossAmountPaise: b.grossAmountPaise,
+            nightlySubtotalPaise: b.nightlySubtotalPaise,
+            cleaningFeePaise: b.cleaningFeePaise || 0,
+            discountPaise: b.discountPaise || 0,
+            guestServiceFeePaise: 0,
+            commissionPaise: b.commissionPaise || 0,
+            gatewayFeePaise: b.gatewayFeePaise || 0,
+            hostPayablePaise: b.hostPayablePaise || 0,
+            refundAmountPaise: 0,
+            cancellationPolicySnapshot: b.cancellationPolicySnapshot || apt.cancellationPolicy,
+            createdAt: b.createdAt || new Date().toISOString(),
+            reviewed: false,
+          };
+          setBookings((prev) => [mapped, ...prev]);
+          showToast(
+            mapped.bookingMode === 'instant'
+              ? `Hold Created • ${mapped.reference}`
+              : `Request Sent • ${mapped.reference}`,
+            `${apt.title} (${mapped.nights} nights) • Total ${formatInrFromPaise(mapped.grossAmountPaise)}`,
+            'info'
+          );
+          return mapped;
+        }
+      } catch {
+        // Fallback cleanly to local booking if apartment is not in DB or user is offline
+      }
+    }
+    return createBooking(input);
+  };
+
+  const processRazorpayLive = async (params: {
+    bookingId: string;
+    method: 'UPI' | 'Card' | 'NetBanking';
+    outcome: 'captured' | 'pending' | 'failed';
+    orderId?: string;
+    paymentId?: string;
+    signature?: string;
+  }) => {
+    if (appMode === 'live' && !currentUser?.isDemo && /^[a-f\d]{24}$/i.test(params.bookingId)) {
+      let orderId = params.orderId;
+      if (!orderId) {
+        const orderRes = await roamverlyApi.createPaymentOrder(params.bookingId, params.method);
+        orderId = orderRes.data?.orderId;
+      }
+      if (orderId) {
+        const paymentId =
+          params.paymentId || `pay_rzp_test_${Date.now()}_${Math.floor(1000 + Math.random() * 8999)}`;
+        const signature = params.signature || `rzp_test_sig_${Date.now()}`;
+        await roamverlyApi.verifyPayment({
+          orderId,
+          paymentId,
+          signature,
+          outcome: params.outcome,
+          method: params.method,
+        });
+      }
+    }
+    simulateRazorpayPayment(params.bookingId, params.method, params.outcome);
   };
 
   const simulateRazorpayPayment = (
@@ -2970,6 +3218,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       removeFromCollection,
       createCollection,
       createBooking,
+      createBookingLive,
+      processRazorpayLive,
       simulateRazorpayPayment,
       requestGuestBookingChange,
       getCancelRefundPreviewPaise,

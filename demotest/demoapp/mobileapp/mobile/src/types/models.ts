@@ -50,6 +50,7 @@ export interface KycVerificationInfo {
   idType: 'Aadhaar' | 'Passport' | 'Driving License';
   idNumberMasked: string;
   documentFileName?: string;
+  documentUrl?: string;
   selfieVerified: boolean;
   status: 'verified' | 'pending';
   verifiedAt?: string;
@@ -61,6 +62,7 @@ export interface UserAccount {
   email: string;
   phone: string;
   city: string;
+  avatarUrl?: string;
   avatarColor: string;
   initials: string;
   roles: UserRole[];

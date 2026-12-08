@@ -29,6 +29,7 @@ import {
   PropertyCategory,
 } from '../../src/types/models';
 import { ACCESS_METHODS } from '../../src/utils/checkIn';
+import { pickAndUploadImage } from '../../src/utils/cloudinary';
 import { calculateCommissionPaise, formatInrFromPaise } from '../../src/utils/format';
 
 const CATEGORY_OPTIONS: Array<{
@@ -81,11 +82,15 @@ const STEP_TITLES = [
 ];
 
 export default function BecomeHostWizardScreen() {
-  const { currentUser, becomeHost, zeroCommissionDemo, switchRole } = useAppState();
+  const { appMode, currentUser, becomeHost, zeroCommissionDemo, switchRole, showToast } =
+    useAppState();
   const isAlreadyHost = Boolean(currentUser?.roles.includes('host'));
 
   const [step, setStep] = useState(1);
   const [error, setError] = useState<string | undefined>();
+  const [uploading, setUploading] = useState<string | null>(null);
+  const [aadhaarDocUrl, setAadhaarDocUrl] = useState('');
+  const [propertyDocUrl, setPropertyDocUrl] = useState('');
 
   // Step 1: Place Type
   const [category, setCategory] = useState<PropertyCategory>('Serviced Loft');
@@ -526,8 +531,34 @@ export default function BecomeHostWizardScreen() {
                 placeholder="Private balcony, fiber Wi-Fi & smart lock"
               />
               <Text style={styles.subLabel}>Select Stay Photos ({galleryImages.length} chosen)</Text>
+              <Button
+                title={uploading === 'photo' ? 'Uploading to Cloudinary...' : 'Upload Property Photo (Cloudinary)'}
+                variant="gold"
+                size="sm"
+                icon="cloud-upload-outline"
+                loading={uploading === 'photo'}
+                onPress={async () => {
+                  setUploading('photo');
+                  try {
+                    const uploaded = await pickAndUploadImage({
+                      folder: 'roamverly/properties',
+                      aspect: [16, 10],
+                      appMode,
+                    });
+                    if (uploaded && !galleryImages.includes(uploaded.url)) {
+                      setGalleryImages([uploaded.url, ...galleryImages]);
+                      showToast('Property Photo Uploaded', uploaded.fileName, 'success');
+                    }
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Photo upload failed.');
+                  } finally {
+                    setUploading(null);
+                  }
+                }}
+                style={{ marginBottom: 10 }}
+              />
               <View style={styles.photoGrid}>
-                {PHOTO_CHOICES.map((uri, idx) => {
+                {Array.from(new Set([...galleryImages, ...PHOTO_CHOICES])).map((uri, idx) => {
                   const selected = galleryImages.includes(uri);
                   return (
                     <TouchableOpacity
@@ -691,7 +722,22 @@ export default function BecomeHostWizardScreen() {
                 placeholder="5482-9104-7732"
               />
               <TouchableOpacity
-                onPress={() => setAadhaarDocUploaded((v) => !v)}
+                onPress={async () => {
+                  setUploading('aadhaar');
+                  try {
+                    const uploaded = await pickAndUploadImage({
+                      folder: 'roamverly/kyc',
+                      appMode,
+                    });
+                    if (uploaded) {
+                      setAadhaarDocUrl(uploaded.url);
+                      setAadhaarDocUploaded(true);
+                      showToast('Aadhaar Photo Uploaded', uploaded.fileName, 'success');
+                    }
+                  } finally {
+                    setUploading(null);
+                  }
+                }}
                 style={[styles.docBtn, aadhaarDocUploaded && styles.docBtnDone]}
               >
                 <Ionicons
@@ -700,9 +746,13 @@ export default function BecomeHostWizardScreen() {
                   color={aadhaarDocUploaded ? SemanticColors.success : BrandColors.deepNavy}
                 />
                 <Text style={styles.docText}>
-                  {aadhaarDocUploaded
-                    ? 'Aadhaar Front & Back Uploaded (Encrypted KYC) ✓'
-                    : 'Tap to Upload Aadhaar Front & Back'}
+                  {uploading === 'aadhaar'
+                    ? 'Uploading Aadhaar image...'
+                    : aadhaarDocUrl
+                    ? 'Aadhaar Photo Uploaded (Cloudinary) ✓'
+                    : aadhaarDocUploaded
+                    ? 'Aadhaar Ready (Tap to Upload Photo via Cloudinary)'
+                    : 'Tap to Upload Aadhaar Front & Back (Cloudinary)'}
                 </Text>
               </TouchableOpacity>
 
@@ -728,7 +778,22 @@ export default function BecomeHostWizardScreen() {
               </View>
 
               <TouchableOpacity
-                onPress={() => setPropertyDocUploaded((v) => !v)}
+                onPress={async () => {
+                  setUploading('propertyDoc');
+                  try {
+                    const uploaded = await pickAndUploadImage({
+                      folder: 'roamverly/host-docs',
+                      appMode,
+                    });
+                    if (uploaded) {
+                      setPropertyDocUrl(uploaded.url);
+                      setPropertyDocUploaded(true);
+                      showToast('Property Doc Uploaded', uploaded.fileName, 'success');
+                    }
+                  } finally {
+                    setUploading(null);
+                  }
+                }}
                 style={[styles.docBtn, propertyDocUploaded && styles.docBtnDone]}
               >
                 <Ionicons
@@ -737,9 +802,13 @@ export default function BecomeHostWizardScreen() {
                   color={propertyDocUploaded ? SemanticColors.success : BrandColors.deepNavy}
                 />
                 <Text style={styles.docText}>
-                  {propertyDocUploaded
-                    ? 'Property Ownership / Society NOC Attached ✓'
-                    : 'Tap to Upload Property Deed or NOC'}
+                  {uploading === 'propertyDoc'
+                    ? 'Uploading property NOC...'
+                    : propertyDocUrl
+                    ? 'Property Ownership Photo Uploaded (Cloudinary) ✓'
+                    : propertyDocUploaded
+                    ? 'Property NOC Ready (Tap to Upload Photo)'
+                    : 'Tap to Upload Property Deed or NOC (Cloudinary)'}
                 </Text>
               </TouchableOpacity>
             </Card>

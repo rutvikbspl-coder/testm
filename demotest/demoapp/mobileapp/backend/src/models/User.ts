@@ -8,6 +8,16 @@ export interface IUser extends Document {
   name: string;
   phone: string;
   city: string;
+  avatarUrl?: string;
+  kycVerification?: {
+    idType: 'Aadhaar' | 'Passport' | 'Driving License';
+    idNumberMasked: string;
+    documentFileName?: string;
+    documentUrl?: string;
+    selfieVerified: boolean;
+    status: 'verified' | 'pending';
+    verifiedAt?: Date;
+  };
   roles: UserRole[];
   status: 'active' | 'deleted';
   marketingOptIn: boolean;
@@ -24,6 +34,16 @@ const UserSchema = new Schema<IUser>(
     name: { type: String, required: true, trim: true },
     phone: { type: String, default: '' },
     city: { type: String, default: '' },
+    avatarUrl: { type: String, default: '' },
+    kycVerification: {
+      idType: { type: String, enum: ['Aadhaar', 'Passport', 'Driving License'] },
+      idNumberMasked: { type: String },
+      documentFileName: { type: String },
+      documentUrl: { type: String },
+      selfieVerified: { type: Boolean },
+      status: { type: String, enum: ['verified', 'pending'] },
+      verifiedAt: { type: Date },
+    },
     roles: {
       type: [String],
       enum: ['guest', 'host', 'admin'],

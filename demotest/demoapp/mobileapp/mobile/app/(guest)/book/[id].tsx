@@ -41,7 +41,8 @@ export default function GuestBookingReviewScreen() {
     children?: string;
   }>();
 
-  const { apartments, createBooking } = useAppState();
+  const { apartments, createBookingLive } = useAppState();
+  const [submitting, setSubmitting] = useState(false);
   const apt = apartments.find((a) => a.id === id);
 
   const [selectedUnitId, setSelectedUnitId] = useState<string | undefined>(pUnitId);
@@ -101,7 +102,7 @@ export default function GuestBookingReviewScreen() {
     );
   }
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     if (!datesValid) {
       setError('Enter valid YYYY-MM-DD dates with Check-out after Check-in.');
       return;
@@ -127,21 +128,26 @@ export default function GuestBookingReviewScreen() {
       return;
     }
     setError(undefined);
-    const created = createBooking({
-      apartmentId: apt.id,
-      unitId: selectedUnitId,
-      checkInDate: checkInDate.trim(),
-      checkOutDate: checkOutDate.trim(),
-      adults,
-      children,
-      specialRequests,
-      promoCode,
-    });
+    setSubmitting(true);
+    try {
+      const created = await createBookingLive({
+        apartmentId: apt.id,
+        unitId: selectedUnitId,
+        checkInDate: checkInDate.trim(),
+        checkOutDate: checkOutDate.trim(),
+        adults,
+        children,
+        specialRequests,
+        promoCode,
+      });
 
-    if (created.bookingMode === 'instant') {
-      router.replace({ pathname: '/(guest)/payment/[bookingId]', params: { bookingId: created.id } });
-    } else {
-      router.replace({ pathname: '/(guest)/booking/[id]', params: { id: created.id } });
+      if (created.bookingMode === 'instant') {
+        router.replace({ pathname: '/(guest)/payment/[bookingId]', params: { bookingId: created.id } });
+      } else {
+        router.replace({ pathname: '/(guest)/booking/[id]', params: { id: created.id } });
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -158,6 +164,7 @@ export default function GuestBookingReviewScreen() {
           }
           variant="gold"
           size="lg"
+          loading={submitting}
           onPress={handleConfirm}
         />
       }

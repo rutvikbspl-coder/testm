@@ -11,6 +11,7 @@ import {
   signRefreshToken,
 } from '../middleware/auth';
 import { AuditLogModel } from '../models/Booking';
+import { HostProfileModel } from '../models/HostProfile';
 import { OtpChallengeModel, SessionModel, UserModel } from '../models/User';
 import { sendEmailViaBrevo } from '../services/emailService';
 
@@ -62,6 +63,19 @@ const otpVerifySchema = z.object({
   code: z.string().length(6),
   name: z.string().min(1).optional(),
   city: z.string().optional(),
+  phone: z.string().optional(),
+  avatarUrl: z.string().optional(),
+  kycVerification: z
+    .object({
+      idType: z.enum(['Aadhaar', 'Passport', 'Driving License']),
+      idNumberMasked: z.string(),
+      documentFileName: z.string().optional(),
+      documentUrl: z.string().optional(),
+      selfieVerified: z.boolean(),
+      status: z.enum(['verified', 'pending']),
+      verifiedAt: z.string().optional(),
+    })
+    .optional(),
 });
 
 authRouter.post('/otp/verify', async (req, res) => {
@@ -97,12 +111,44 @@ authRouter.post('/otp/verify', async (req, res) => {
     user = await UserModel.create({
       email,
       name: fallbackName,
+      phone: parsed.data.phone?.trim() || '',
       city: parsed.data.city?.trim() || 'Bengaluru',
+      avatarUrl: parsed.data.avatarUrl?.trim() || '',
+      kycVerification: parsed.data.kycVerification
+        ? {
+            ...parsed.data.kycVerification,
+            verifiedAt: parsed.data.kycVerification.verifiedAt
+              ? new Date(parsed.data.kycVerification.verifiedAt)
+              : new Date(),
+          }
+        : undefined,
       roles: ['guest'],
     });
   } else if (user.status !== 'active') {
     throw new AppError(403, 'ACCOUNT_DELETED', 'Account has been deactivated');
+  } else if (
+    parsed.data.name ||
+    parsed.data.phone ||
+    parsed.data.city ||
+    parsed.data.avatarUrl ||
+    parsed.data.kycVerification
+  ) {
+    if (parsed.data.name?.trim()) user.name = parsed.data.name.trim();
+    if (parsed.data.phone?.trim()) user.phone = parsed.data.phone.trim();
+    if (parsed.data.city?.trim()) user.city = parsed.data.city.trim();
+    if (parsed.data.avatarUrl?.trim()) user.avatarUrl = parsed.data.avatarUrl.trim();
+    if (parsed.data.kycVerification) {
+      user.kycVerification = {
+        ...parsed.data.kycVerification,
+        verifiedAt: parsed.data.kycVerification.verifiedAt
+          ? new Date(parsed.data.kycVerification.verifiedAt)
+          : new Date(),
+      };
+    }
+    await user.save();
   }
+
+  const hostProfile = await HostProfileModel.findOne({ userId: user._id }).lean();
 
   const accessToken = signAccessToken({
     userId: String(user._id),
@@ -127,7 +173,10 @@ authRouter.post('/otp/verify', async (req, res) => {
       name: user.name,
       phone: user.phone,
       city: user.city,
+      avatarUrl: user.avatarUrl || '',
+      kycVerification: user.kycVerification,
       roles: user.roles,
+      hostProfile,
     },
   });
 });
@@ -227,8 +276,11 @@ authRouter.post('/logout', requireAuth, async (req, res) => {
 });
 
 authRouter.get('/me', requireAuth, async (req, res) => {
-  const user = await UserModel.findById(req.auth!.userId).lean();
-  res.json({ user });
+  const [user, hostProfile] = await Promise.all([
+    UserModel.findById(req.auth!.userId).lean(),
+    HostProfileModel.findOne({ userId: req.auth!.userId }).lean(),
+  ]);
+  res.json({ user: user ? { ...user, hostProfile } : null });
 });
 
 authRouter.patch('/me', requireAuth, async (req, res) => {
@@ -236,6 +288,7 @@ authRouter.patch('/me', requireAuth, async (req, res) => {
     name: z.string().min(1).optional(),
     phone: z.string().optional(),
     city: z.string().optional(),
+    avatarUrl: z.string().optional(),
     marketingOptIn: z.boolean().optional(),
     pushOptIn: z.boolean().optional(),
   });
@@ -247,7 +300,8 @@ authRouter.patch('/me', requireAuth, async (req, res) => {
     { $set: parsed.data },
     { new: true }
   ).lean();
-  res.json({ user: updated });
+  const hostProfile = await HostProfileModel.findOne({ userId: req.auth!.userId }).lean();
+  res.json({ user: updated ? { ...updated, hostProfile } : null });
 });
 
 authRouter.delete('/me', requireAuth, async (req, res) => {

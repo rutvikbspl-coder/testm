@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { env } from '../config/env';
 import { AppError, requireAuth, requireRole } from '../middleware/auth';
 import { ApartmentModel, AvailabilityDayModel } from '../models/Apartment';
 import { BookingModel } from '../models/Booking';
@@ -214,6 +215,15 @@ guestRouter.post('/bookings/:id/cancel', requireAuth, async (req, res) => {
 });
 
 // G07 / G09 Payments, Verification & Idempotent Razorpay Webhook
+guestRouter.get('/payments/config', (_req, res) => {
+  res.json({
+    mode: env.paymentMode,
+    razorpayConfigured: Boolean(env.razorpayKeyId && env.razorpayKeySecret),
+    keyId: env.razorpayKeyId || 'rzp_test_roamverly_sandbox',
+    currency: 'INR',
+  });
+});
+
 guestRouter.post('/payments/orders', requireAuth, async (req, res) => {
   const schema = z.object({
     bookingId: z.string(),

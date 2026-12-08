@@ -17,7 +17,12 @@ export function verifyRazorpaySignature(
   paymentId: string,
   signature: string
 ): boolean {
-  if (env.paymentMode === 'mock' && signature.startsWith('mock_sig_')) {
+  const hasRealRazorpayKeys =
+    env.paymentMode === 'razorpay_test' &&
+    Boolean(env.razorpayKeyId) &&
+    Boolean(env.razorpayKeySecret);
+
+  if (!hasRealRazorpayKeys && (signature.startsWith('mock_sig_') || signature.startsWith('rzp_test_sig_'))) {
     return true;
   }
   const secret = env.razorpayKeySecret || env.razorpayWebhookSecret;
@@ -60,9 +65,14 @@ export async function createPaymentOrderForBooking(params: {
     throw new AppError(409, 'ALREADY_PAID', 'Booking payment is already captured');
   }
 
-  let providerOrderId = `order_${env.paymentMode === 'mock' ? 'demo' : 'rzp'}_${Date.now()}_${Math.floor(100 + Math.random() * 899)}`;
+  const hasRealRazorpayKeys =
+    env.paymentMode === 'razorpay_test' &&
+    Boolean(env.razorpayKeyId) &&
+    Boolean(env.razorpayKeySecret);
 
-  if (env.paymentMode === 'razorpay_test' && env.razorpayKeyId && env.razorpayKeySecret) {
+  let providerOrderId = `order_${env.paymentMode === 'mock' ? 'demo' : 'rzp_test'}_${Date.now()}_${Math.floor(100 + Math.random() * 899)}`;
+
+  if (hasRealRazorpayKeys) {
     const auth = Buffer.from(`${env.razorpayKeyId}:${env.razorpayKeySecret}`).toString('base64');
     const { data } = await axios.post<{ id: string }>(
       'https://api.razorpay.com/v1/orders',
@@ -92,7 +102,7 @@ export async function createPaymentOrderForBooking(params: {
     gatewayFeePaise: booking.gatewayFeePaise,
     hostPayablePaise: booking.hostPayablePaise,
     providerOrderId,
-    isDemo: env.paymentMode === 'mock',
+    isDemo: !hasRealRazorpayKeys,
   });
 
   return {
@@ -101,6 +111,8 @@ export async function createPaymentOrderForBooking(params: {
     amountPaise: booking.grossAmountPaise,
     currency: 'INR',
     mode: env.paymentMode,
+    razorpayConfigured: hasRealRazorpayKeys,
+    keyId: env.razorpayKeyId || 'rzp_test_roamverly_sandbox',
   };
 }
 

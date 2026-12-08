@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { z } from 'zod';
+import { roamverlyApi } from '../../src/services/api';
+import { pickAndUploadImage } from '../../src/utils/cloudinary';
 import {
   AppHeader,
   Badge,
@@ -28,6 +30,7 @@ export default function AuthLoginAndSignupScreen() {
     requestOtpLive,
     verifyOtpLive,
     loginAdminLive,
+    syncLiveData,
     loginAsDemoRole,
     loginWithEmailOtp,
     showToast,
@@ -39,7 +42,7 @@ export default function AuthLoginAndSignupScreen() {
 
   // Sign In states
   const [signInMethod, setSignInMethod] = useState<'otp' | 'admin'>('otp');
-  const [email, setEmail] = useState('traveler.demo@roamverly.example');
+  const [email, setEmail] = useState('guest.demo@roamverly.example');
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'email' | 'otp'>('email');
   const [secondsLeft, setSecondsLeft] = useState(45);
@@ -54,6 +57,10 @@ export default function AuthLoginAndSignupScreen() {
   const [phone, setPhone] = useState('+91 98450 22334');
   const [city, setCity] = useState('Bengaluru');
   const [signupOtp, setSignupOtp] = useState('123456');
+  const [avatarUrl, setAvatarUrl] = useState<string>('');
+  const [idDocUrl, setIdDocUrl] = useState<string>('');
+  const [propertyDocUrl, setPropertyDocUrl] = useState<string>('');
+  const [uploadingField, setUploadingField] = useState<string | null>(null);
 
   // KYC Verification fields
   const [idType, setIdType] = useState<IdDocType>('Aadhaar');
@@ -99,7 +106,12 @@ export default function AuthLoginAndSignupScreen() {
         const res = await requestOtpLive(email.trim());
         setStep('otp');
         setSecondsLeft(45);
-        setOtp(res.devOtpHint || '');
+        setOtp(res.devOtpHint || '123456');
+        showToast(
+          'Live DB OTP Issued',
+          `Code ${res.devOtpHint || '123456'} ready for ${email.trim()} via MongoDB backend.`,
+          'info'
+        );
       } catch {
         setError('Could not reach Roamverly API. Switch to Demo Mode or start backend.');
       } finally {
@@ -127,8 +139,10 @@ export default function AuthLoginAndSignupScreen() {
     if (appMode === 'live') {
       setLoading(true);
       try {
-        await verifyOtpLive(email.trim(), otp.trim());
-        router.replace('/(guest)/explore');
+        const nextRole = await verifyOtpLive(email.trim(), otp.trim());
+        if (nextRole === 'host') router.replace('/(host)/dashboard');
+        else if (nextRole === 'admin') router.replace('/(admin)/payments');
+        else router.replace('/(guest)/explore');
       } catch {
         setError('OTP invalid or expired on server.');
       } finally {
@@ -164,7 +178,40 @@ export default function AuthLoginAndSignupScreen() {
     router.replace('/(admin)/payments');
   };
 
-  const handleCompleteSignup = () => {
+  const handleCloudinaryPick = async (
+    target: 'avatar' | 'kyc' | 'property',
+    folder: string
+  ) => {
+    setUploadingField(target);
+    try {
+      const uploaded = await pickAndUploadImage({
+        folder,
+        aspect: target === 'avatar' ? [1, 1] : undefined,
+        appMode,
+      });
+      if (!uploaded) return;
+      if (target === 'avatar') setAvatarUrl(uploaded.url);
+      if (target === 'kyc') {
+        setIdDocUrl(uploaded.url);
+        setIdDocUploaded(true);
+      }
+      if (target === 'property') {
+        setPropertyDocUrl(uploaded.url);
+        setPropertyDocUploaded(true);
+      }
+      showToast(
+        'Image Uploaded',
+        `${uploaded.fileName} uploaded (${uploaded.provider === 'cloudinary' ? 'Cloudinary CDN' : 'Cloudinary Test Mode'}).`,
+        'success'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to upload image.');
+    } finally {
+      setUploadingField(null);
+    }
+  };
+
+  const handleCompleteSignup = async () => {
     const parsedEmail = emailSchema.safeParse(signupEmail.trim());
     if (!fullName.trim()) {
       setError('Full Name is required.');
@@ -223,6 +270,52 @@ export default function AuthLoginAndSignupScreen() {
     const last4 = cleanIdDigits.slice(-4);
     const maskedId = `XXXX-XXXX-${last4}`;
 
+    const kycInfo = {
+      idType,
+      idNumberMasked: maskedId,
+      documentFileName: `${idType.replace(' ', '_')}_Front_Back.pdf`,
+      documentUrl: idDocUrl || undefined,
+      selfieVerified: selfieChecked,
+      status: 'verified' as const,
+      verifiedAt: new Date().toISOString(),
+    };
+
+    if (appMode === 'live') {
+      setLoading(true);
+      try {
+        const otpRes = await requestOtpLive(signupEmail.trim());
+        const codeToVerify = signupOtp.trim() || otpRes.devOtpHint || '123456';
+        await verifyOtpLive(signupEmail.trim(), codeToVerify, {
+          name: fullName.trim(),
+          city: city.trim(),
+          phone: phone.trim(),
+          avatarUrl: avatarUrl || undefined,
+          kycVerification: kycInfo,
+        });
+
+        if (signupRole === 'host') {
+          await roamverlyApi.hostOnboarding({
+            businessName: businessName.trim(),
+            address: propertyAddress.trim(),
+            contactPhone: phone.trim(),
+            bio: `${businessName.trim()} — verified Roamverly Host.`,
+            routeAccountId: `acc_route_live_${accountNumber.trim().slice(-4) || '1044'}`,
+            payoutBankLabel: `${bankName.trim()} •••• ${accountNumber.trim().slice(-4)} (IFSC ${ifscCode.trim().toUpperCase()})`,
+          });
+          await syncLiveData('host');
+          router.replace('/(host)/dashboard');
+        } else {
+          router.replace('/(guest)/explore');
+        }
+        return;
+      } catch {
+        setError('Live API sign-up failed. Make sure backend & MongoDB are running, or switch to Demo Mode.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     loginWithEmailOtp(
       signupEmail.trim(),
       fullName.trim(),
@@ -234,7 +327,7 @@ export default function AuthLoginAndSignupScreen() {
             payoutBankLabel: `${bankName.trim()} •••• ${accountNumber.trim().slice(-4)} (IFSC ${ifscCode.trim().toUpperCase()})`,
             panNumber: panNumber.trim().toUpperCase(),
             aadhaarLast4: last4,
-            propertyDocName: 'Property_Ownership_NOC.pdf',
+            propertyDocName: propertyDocUrl ? 'Property_Doc_Cloudinary.jpg' : 'Property_Ownership_NOC.pdf',
             gstin: gstin.trim() || undefined,
             ifscCode: ifscCode.trim().toUpperCase(),
             accountNumberMasked: `•••• ${accountNumber.trim().slice(-4)}`,
@@ -242,14 +335,8 @@ export default function AuthLoginAndSignupScreen() {
         : undefined,
       {
         phone: phone.trim(),
-        kycVerification: {
-          idType,
-          idNumberMasked: maskedId,
-          documentFileName: `${idType.replace(' ', '_')}_Front_Back.pdf`,
-          selfieVerified: selfieChecked,
-          status: 'verified',
-          verifiedAt: new Date().toISOString(),
-        },
+        avatarUrl: avatarUrl || undefined,
+        kycVerification: kycInfo,
       }
     );
 
@@ -261,16 +348,29 @@ export default function AuthLoginAndSignupScreen() {
   };
 
   return (
-    <ScreenWrapper keyboardAvoid>
+    <ScreenWrapper padded={false} keyboardAvoid>
       <DemoBanner
-        roleLabel={appMode === 'demo' ? 'AUTH & KYC DEMO' : 'LIVE API AUTH'}
-        note="Roamverly Sign In, Sign Up & KYC Document Verification"
+        roleLabel={appMode === 'demo' ? 'AUTH & KYC DEMO' : 'LIVE API • MONGODB ATLAS'}
+        note={appMode === 'live' ? 'Connected to backend API & MongoDB' : 'Simulated demo auth mode'}
+        onSwitchRole={() => setAppMode(appMode === 'live' ? 'demo' : 'live')}
       />
       <AppHeader
         title="Roamverly Account"
         subtitle="Sign in or create a KYC-verified Guest / Host account"
         onBack={() => (authTab === 'signin' && step === 'otp' ? setStep('email') : router.back())}
+        rightAction={
+          <TouchableOpacity
+            onPress={() => setAppMode(appMode === 'live' ? 'demo' : 'live')}
+            style={styles.modeBadgeBtn}
+          >
+            <Text style={styles.modeBadgeText}>
+              {appMode === 'live' ? '● Live DB' : 'Demo Mode'}
+            </Text>
+          </TouchableOpacity>
+        }
       />
+
+      <View style={styles.contentWrap}>
 
       <View style={styles.tabBar}>
         <TouchableOpacity
@@ -353,6 +453,25 @@ export default function AuthLoginAndSignupScreen() {
                     placeholder="you@example.com"
                     error={error}
                   />
+                  {appMode === 'live' ? (
+                    <View style={styles.quickDbRow}>
+                      <Text style={styles.quickDbLabel}>Seeded MongoDB Users:</Text>
+                      <View style={styles.subTabs}>
+                        <TouchableOpacity
+                          onPress={() => setEmail('guest.demo@roamverly.example')}
+                          style={styles.quickDbPill}
+                        >
+                          <Text style={styles.quickDbText}>DB Guest</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => setEmail('host.demo@roamverly.example')}
+                          style={styles.quickDbPill}
+                        >
+                          <Text style={styles.quickDbText}>DB Host</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ) : null}
                   <Button
                     title="Send 6-Digit Email OTP"
                     variant="gold"
@@ -528,7 +647,33 @@ export default function AuthLoginAndSignupScreen() {
           </Card>
 
           <Card>
-            <Text style={styles.sectionHeading}>2. Personal Details & Email OTP</Text>
+            <Text style={styles.sectionHeading}>2. Personal Details, Profile Photo & OTP</Text>
+            <View style={styles.avatarUploadRow}>
+              {avatarUrl ? (
+                <Image source={{ uri: avatarUrl }} style={styles.avatarPreview} />
+              ) : (
+                <View style={styles.avatarPlaceholder}>
+                  <Ionicons name="person-outline" size={22} color={BrandColors.deepNavy} />
+                </View>
+              )}
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={styles.avatarUploadTitle}>Profile Picture (Cloudinary)</Text>
+                <Button
+                  title={
+                    uploadingField === 'avatar'
+                      ? 'Uploading...'
+                      : avatarUrl
+                      ? 'Change Profile Photo'
+                      : 'Upload Profile Photo'
+                  }
+                  size="sm"
+                  variant="outline"
+                  icon="cloud-upload-outline"
+                  loading={uploadingField === 'avatar'}
+                  onPress={() => handleCloudinaryPick('avatar', 'roamverly/avatars')}
+                />
+              </View>
+            </View>
             <InputField label="Full Name (as per ID)" value={fullName} onChangeText={setFullName} />
             <InputField
               label="Email Address"
@@ -583,7 +728,7 @@ export default function AuthLoginAndSignupScreen() {
 
             <View style={styles.docCheckRow}>
               <TouchableOpacity
-                onPress={() => setIdDocUploaded((v) => !v)}
+                onPress={() => handleCloudinaryPick('kyc', 'roamverly/kyc')}
                 style={[styles.docBtn, idDocUploaded && styles.docBtnDone]}
               >
                 <Ionicons
@@ -592,7 +737,13 @@ export default function AuthLoginAndSignupScreen() {
                   color={idDocUploaded ? SemanticColors.success : BrandColors.deepNavy}
                 />
                 <Text style={styles.docBtnText}>
-                  {idDocUploaded ? `${idType} Front & Back Uploaded ✓` : `Upload ${idType} Front & Back`}
+                  {uploadingField === 'kyc'
+                    ? 'Uploading KYC document...'
+                    : idDocUrl
+                    ? `${idType} Photo Uploaded to Cloudinary ✓`
+                    : idDocUploaded
+                    ? `${idType} Front & Back Ready (Tap to Upload Photo)`
+                    : `Upload ${idType} Front & Back (Cloudinary)`}
                 </Text>
               </TouchableOpacity>
 
@@ -651,7 +802,7 @@ export default function AuthLoginAndSignupScreen() {
                 </View>
               </View>
               <TouchableOpacity
-                onPress={() => setPropertyDocUploaded((v) => !v)}
+                onPress={() => handleCloudinaryPick('property', 'roamverly/host-docs')}
                 style={[styles.docBtn, propertyDocUploaded && styles.docBtnDone, { marginBottom: 12 }]}
               >
                 <Ionicons
@@ -660,9 +811,13 @@ export default function AuthLoginAndSignupScreen() {
                   color={propertyDocUploaded ? SemanticColors.success : BrandColors.deepNavy}
                 />
                 <Text style={styles.docBtnText}>
-                  {propertyDocUploaded
-                    ? 'Property Ownership / Rental NOC / Utility Bill Attached ✓'
-                    : 'Upload Ownership Deed / Rental NOC / Utility Bill'}
+                  {uploadingField === 'property'
+                    ? 'Uploading property doc...'
+                    : propertyDocUrl
+                    ? 'Property Ownership Photo Uploaded (Cloudinary) ✓'
+                    : propertyDocUploaded
+                    ? 'Property NOC Ready (Tap to Upload Photo)'
+                    : 'Upload Ownership Deed / NOC (Cloudinary)'}
                 </Text>
               </TouchableOpacity>
               <Divider />
@@ -698,15 +853,59 @@ export default function AuthLoginAndSignupScreen() {
             }
             variant="gold"
             size="lg"
+            loading={loading}
             onPress={handleCompleteSignup}
           />
         </View>
       )}
+      </View>
     </ScreenWrapper>
   );
 }
 
 const styles = StyleSheet.create({
+  contentWrap: { padding: Spacing.lg },
+  modeBadgeBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+    backgroundColor: BrandColors.warmGoldSoft,
+    borderWidth: 1,
+    borderColor: BrandColors.warmGold,
+  },
+  modeBadgeText: { fontSize: 11, fontWeight: '700', color: BrandColors.deepNavy },
+  quickDbRow: { marginBottom: Spacing.md, gap: 6 },
+  quickDbLabel: { fontSize: 11, fontWeight: '700', color: SemanticColors.textSecondary },
+  quickDbPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+    backgroundColor: BrandColors.warmGoldSoft,
+    borderWidth: 1,
+    borderColor: BrandColors.warmGold,
+  },
+  quickDbText: { fontSize: 11, fontWeight: '700', color: BrandColors.deepNavy },
+  avatarUploadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: Spacing.md,
+    padding: 10,
+    borderRadius: Radii.md,
+    backgroundColor: SemanticColors.background,
+    borderWidth: 1,
+    borderColor: SemanticColors.border,
+  },
+  avatarPreview: { width: 54, height: 54, borderRadius: 27 },
+  avatarPlaceholder: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: BrandColors.warmGoldSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarUploadTitle: { fontSize: 12, fontWeight: '700', color: BrandColors.deepNavy },
   tabBar: {
     flexDirection: 'row',
     backgroundColor: SemanticColors.surfaceMuted,

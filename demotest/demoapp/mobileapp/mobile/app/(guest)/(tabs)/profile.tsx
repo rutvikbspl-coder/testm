@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Switch, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, Switch, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { pickAndUploadImage } from '../../../src/utils/cloudinary';
 import {
   AppHeader,
   Badge,
@@ -18,6 +19,7 @@ import { BrandColors, BrandMeta, Radii, SemanticColors, Spacing, Typography } fr
 
 export default function GuestProfileScreen() {
   const {
+    appMode,
     currentUser,
     reviews,
     bookings,
@@ -26,7 +28,9 @@ export default function GuestProfileScreen() {
     scheduleBackgroundTestNotification,
     logout,
     savedIds,
+    showToast,
   } = useAppState();
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const myReviewCount = reviews.filter((r) => r.guestId === currentUser?.id).length;
   const pendingReviewCount = bookings.filter(
     (b) =>
@@ -72,9 +76,44 @@ export default function GuestProfileScreen() {
 
         <Card>
           <View style={styles.profileRow}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{currentUser?.initials || 'RV'}</Text>
-            </View>
+            <TouchableOpacity
+              onPress={async () => {
+                setUploadingAvatar(true);
+                try {
+                  const uploaded = await pickAndUploadImage({
+                    folder: 'roamverly/avatars',
+                    aspect: [1, 1],
+                    appMode,
+                  });
+                  if (uploaded) {
+                    updateProfile({ avatarUrl: uploaded.url });
+                    setNotice(
+                      `Profile photo updated (${uploaded.provider === 'cloudinary' ? 'Cloudinary CDN' : 'Cloudinary Test Mode'}).`
+                    );
+                  }
+                } catch (err) {
+                  showToast('Upload Failed', err instanceof Error ? err.message : 'Unable to upload photo.', 'danger');
+                } finally {
+                  setUploadingAvatar(false);
+                }
+              }}
+              style={styles.avatarWrap}
+            >
+              {currentUser?.avatarUrl ? (
+                <Image source={{ uri: currentUser.avatarUrl }} style={styles.avatarImg} />
+              ) : (
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{currentUser?.initials || 'RV'}</Text>
+                </View>
+              )}
+              <View style={styles.camBadge}>
+                <Ionicons
+                  name={uploadingAvatar ? 'hourglass-outline' : 'camera'}
+                  size={12}
+                  color={BrandColors.deepNavy}
+                />
+              </View>
+            </TouchableOpacity>
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{currentUser?.name}</Text>
               <Text style={styles.meta}>
@@ -281,11 +320,26 @@ export default function GuestProfileScreen() {
 const styles = StyleSheet.create({
   wrap: { padding: Spacing.lg, gap: 14 },
   profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatarWrap: { position: 'relative' },
+  avatarImg: { width: 56, height: 56, borderRadius: 28 },
   avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: BrandColors.deepNavy,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  camBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: BrandColors.warmGold,
+    borderWidth: 2,
+    borderColor: BrandColors.white,
     alignItems: 'center',
     justifyContent: 'center',
   },

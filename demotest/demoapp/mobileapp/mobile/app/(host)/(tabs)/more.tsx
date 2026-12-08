@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { pickAndUploadImage } from '../../../src/utils/cloudinary';
 import {
   AppHeader,
   Badge,
@@ -18,15 +19,19 @@ import { BrandColors, BrandMeta, Radii, SemanticColors, Spacing, Typography } fr
 
 export default function HostMoreScreen() {
   const {
+    appMode,
     currentUser,
     switchRole,
     logout,
     conversations,
+    updateProfile,
     updateHostProfile,
     quickTemplates,
     addQuickReplyTemplate,
     deleteQuickReplyTemplate,
+    showToast,
   } = useAppState();
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   const hostId = currentUser?.hostProfile?.id || 'host_01';
   const unreadChats = conversations
@@ -65,9 +70,44 @@ export default function HostMoreScreen() {
 
         <Card>
           <View style={styles.profileRow}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{currentUser?.initials || 'MN'}</Text>
-            </View>
+            <TouchableOpacity
+              onPress={async () => {
+                setUploadingAvatar(true);
+                try {
+                  const uploaded = await pickAndUploadImage({
+                    folder: 'roamverly/avatars',
+                    aspect: [1, 1],
+                    appMode,
+                  });
+                  if (uploaded) {
+                    updateProfile({ avatarUrl: uploaded.url });
+                    setNotice(
+                      `Host profile photo updated (${uploaded.provider === 'cloudinary' ? 'Cloudinary CDN' : 'Cloudinary Test Mode'}).`
+                    );
+                  }
+                } catch (err) {
+                  showToast('Upload Failed', err instanceof Error ? err.message : 'Unable to upload photo.', 'danger');
+                } finally {
+                  setUploadingAvatar(false);
+                }
+              }}
+              style={styles.avatarWrap}
+            >
+              {currentUser?.avatarUrl ? (
+                <Image source={{ uri: currentUser.avatarUrl }} style={styles.avatarImg} />
+              ) : (
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{currentUser?.initials || 'MN'}</Text>
+                </View>
+              )}
+              <View style={styles.camBadge}>
+                <Ionicons
+                  name={uploadingAvatar ? 'hourglass-outline' : 'camera'}
+                  size={11}
+                  color={BrandColors.white}
+                />
+              </View>
+            </TouchableOpacity>
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{currentUser?.hostProfile?.businessName || currentUser?.name}</Text>
               <Text style={styles.sub}>{currentUser?.hostProfile?.address}</Text>
@@ -266,11 +306,26 @@ export default function HostMoreScreen() {
 const styles = StyleSheet.create({
   wrap: { padding: Spacing.lg, gap: 14 },
   profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatarWrap: { position: 'relative' },
+  avatarImg: { width: 54, height: 54, borderRadius: 27 },
   avatar: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     backgroundColor: BrandColors.warmGoldSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  camBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 21,
+    height: 21,
+    borderRadius: 11,
+    backgroundColor: BrandColors.deepNavy,
+    borderWidth: 2,
+    borderColor: BrandColors.white,
     alignItems: 'center',
     justifyContent: 'center',
   },

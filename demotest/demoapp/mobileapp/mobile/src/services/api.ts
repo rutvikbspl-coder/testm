@@ -85,8 +85,15 @@ export async function clearAuthTokens() {
 export const roamverlyApi = {
   // Auth
   requestEmailOtp: (email: string) => apiClient.post('/auth/otp/request', { email }),
-  verifyEmailOtp: (payload: { email: string; code: string; name?: string; city?: string }) =>
-    apiClient.post('/auth/otp/verify', payload),
+  verifyEmailOtp: (payload: {
+    email: string;
+    code: string;
+    name?: string;
+    city?: string;
+    phone?: string;
+    avatarUrl?: string;
+    kycVerification?: Record<string, unknown>;
+  }) => apiClient.post('/auth/otp/verify', payload),
   adminLogin: (email: string, password: string) =>
     apiClient.post('/auth/admin/login', { email, password }),
   logoutSession: async () => {
@@ -108,6 +115,7 @@ export const roamverlyApi = {
   createBooking: (payload: Record<string, unknown>) => apiClient.post('/bookings', payload),
   getGuestBookings: () => apiClient.get('/bookings/guest'),
   cancelGuestBooking: (bookingId: string) => apiClient.post(`/bookings/${bookingId}/cancel`),
+  getPaymentConfig: () => apiClient.get('/payments/config'),
   createPaymentOrder: (bookingId: string, method: 'UPI' | 'Card' | 'NetBanking') =>
     apiClient.post('/payments/orders', { bookingId, method }),
   verifyPayment: (payload: Record<string, unknown>) => apiClient.post('/payments/verify', payload),
@@ -149,6 +157,8 @@ export const roamverlyApi = {
     apiClient.post('/devices/push-token', { expoPushToken, platform }),
   getUploadSignature: (folder?: string) =>
     apiClient.post('/media/upload-signature', { folder }),
+  uploadMediaAsset: (payload: { dataUri: string; folder?: string; fileName?: string }) =>
+    apiClient.post('/media/upload', payload),
 
   // Admin (Option 1 Read-Only)
   getAdminPaymentsOverview: () => apiClient.get('/admin/payments/overview'),

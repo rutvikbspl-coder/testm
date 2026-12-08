@@ -17,6 +17,7 @@ import { useAppState } from '../../src/store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../src/theme/tokens';
 import { AccessMethod, CancellationPolicy, PropertyCategory } from '../../src/types/models';
 import { ACCESS_METHODS } from '../../src/utils/checkIn';
+import { pickAndUploadImage } from '../../src/utils/cloudinary';
 
 const CATEGORIES: PropertyCategory[] = [
   'Serviced Loft',
@@ -62,7 +63,8 @@ const SAMPLE_PHOTOS = [
 
 export default function HostListingFormScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const { apartments, saveListing } = useAppState();
+  const { appMode, apartments, saveListing, showToast } = useAppState();
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const existing = id ? apartments.find((a) => a.id === id) : undefined;
 
   const [title, setTitle] = useState(existing?.title || '');
@@ -515,7 +517,37 @@ export default function HostListingFormScreen() {
               </View>
             ))}
           </View>
-          <Text style={[styles.label, { marginTop: 10 }]}>Quick Add Curated Photos</Text>
+          <Button
+            title={uploadingPhoto ? 'Uploading to Cloudinary...' : 'Upload Property Photo (Cloudinary)'}
+            variant="gold"
+            size="sm"
+            icon="cloud-upload-outline"
+            loading={uploadingPhoto}
+            onPress={async () => {
+              setUploadingPhoto(true);
+              try {
+                const uploaded = await pickAndUploadImage({
+                  folder: 'roamverly/properties',
+                  aspect: [16, 10],
+                  appMode,
+                });
+                if (uploaded && !galleryImages.includes(uploaded.url)) {
+                  setGalleryImages([...galleryImages, uploaded.url]);
+                  showToast(
+                    'Property Photo Added',
+                    `${uploaded.fileName} uploaded (${uploaded.provider === 'cloudinary' ? 'Cloudinary CDN' : 'Cloudinary Test Mode'}).`,
+                    'success'
+                  );
+                }
+              } catch (err) {
+                showToast('Upload Failed', err instanceof Error ? err.message : 'Unable to upload photo.', 'danger');
+              } finally {
+                setUploadingPhoto(false);
+              }
+            }}
+            style={{ marginTop: 10 }}
+          />
+          <Text style={[styles.label, { marginTop: 12 }]}>Quick Add Curated Photos</Text>
           <View style={styles.chips}>
             {SAMPLE_PHOTOS.map((url, idx) => {
               const added = galleryImages.includes(url);
