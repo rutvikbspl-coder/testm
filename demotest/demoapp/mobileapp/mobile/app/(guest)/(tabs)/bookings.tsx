@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  AccountRequiredGate,
   AppHeader,
   Badge,
   Button,
@@ -74,15 +75,24 @@ export default function GuestBookingsScreen() {
         title="My Bookings"
         subtitle="Manage stays, check-in guides & receipts"
         rightAction={
-          <Button
-            title="Receipts"
-            size="sm"
-            variant="outline"
-            onPress={() => router.push('/(guest)/payments')}
-          />
+          currentUser ? (
+            <Button
+              title="Receipts"
+              size="sm"
+              variant="outline"
+              onPress={() => router.push('/(guest)/payments')}
+            />
+          ) : undefined
         }
       />
 
+      {!currentUser ? (
+        <AccountRequiredGate
+          title="View Trips & Check-In Guides"
+          message="Create an account or sign in to manage bookings, payments, and smart lock PINs."
+          redirectPath="/(guest)/bookings"
+        />
+      ) : (
       <View style={styles.wrap}>
         <View style={styles.tabs}>
           {(['upcoming', 'current', 'completed', 'cancelled'] as TabFilter[]).map((tab) => {
@@ -105,7 +115,7 @@ export default function GuestBookingsScreen() {
           <EmptyState
             icon="calendar-outline"
             title={`No ${filter} bookings`}
-            message="Explore Roamverly apartments to book your next stay."
+            message="Explore Bistro & Bed stays to book your next visit."
             actionTitle="Explore Apartments"
             onAction={() => router.push('/(guest)/explore')}
           />
@@ -157,6 +167,7 @@ export default function GuestBookingsScreen() {
           })
         )}
       </View>
+      )}
     </ScreenWrapper>
   );
 }

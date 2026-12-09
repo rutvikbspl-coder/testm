@@ -49,12 +49,12 @@ export default function HostEarningsScreen() {
   return (
     <ScreenWrapper padded={false}>
       <DemoBanner
-        roleLabel="HOST EARNINGS & ESCROW"
-        note="Guest Pays → Admin Escrow Hold → Checkout + 8h → Host Account"
+        roleLabel="OWNER EARNINGS & ESCROW"
+        note="Guest Pays → Admin Escrow Hold → Checkout + 8h → Owner Account"
       />
       <AppHeader
         title="Earnings & 8h Escrow"
-        subtitle="Admin hold, commission deduction & Host bank payouts"
+        subtitle="Admin hold, commission deduction & Owner bank payouts"
         onBack={() => router.back()}
       />
 
@@ -64,7 +64,7 @@ export default function HostEarningsScreen() {
         ) : null}
 
         <Card style={styles.summaryCard}>
-          <Text style={styles.summaryLabel}>Host Net Earnings (Gross − Commission)</Text>
+          <Text style={styles.summaryLabel}>Owner Net Earnings (Gross − Commission)</Text>
           <Text style={styles.summaryHero}>{formatInrFromPaise(heldNetTotal + settledNetTotal)}</Text>
           <View style={styles.summaryGrid}>
             <View>
@@ -78,7 +78,7 @@ export default function HostEarningsScreen() {
               <Text style={styles.miniVal}>-{formatInrFromPaise(commissionTotal)}</Text>
             </View>
             <View>
-              <Text style={styles.miniLabel}>Credited to Host</Text>
+              <Text style={styles.miniLabel}>Credited to Owner</Text>
               <Text style={[styles.miniVal, { color: '#6EE7B7' }]}>
                 {formatInrFromPaise(settledNetTotal)}
               </Text>
@@ -155,7 +155,7 @@ export default function HostEarningsScreen() {
               </View>
               <View style={styles.finLine}>
                 <Text style={styles.finNetLabel}>
-                  {isSettled ? '3. Received by Host Account' : '3. Host Receives After 8h'}
+                  {isSettled ? '3. Received by Owner Account' : '3. Owner Receives After 8h'}
                 </Text>
                 <Text style={styles.finNetVal}>{formatInrFromPaise(b.hostPayablePaise)}</Text>
               </View>
@@ -170,15 +170,15 @@ export default function HostEarningsScreen() {
                 <Button
                   title={
                     b.status === 'checked_out'
-                      ? `Demo: Advance +8h → Credit Host ${formatInrFromPaise(b.hostPayablePaise)}`
-                      : `Showcase: Fast-Forward Checkout + 8h → Credit Host`
+                      ? `Demo: Advance +8h → Credit Owner ${formatInrFromPaise(b.hostPayablePaise)}`
+                      : `Showcase: Fast-Forward Checkout + 8h → Credit Owner`
                   }
                   variant="gold"
                   size="sm"
                   onPress={() => {
                     advanceDemoSettlementClock8h(b.id);
                     setNotice(
-                      `8h hold complete! Admin deducted ${formatInrFromPaise(b.commissionPaise)} commission and credited ${formatInrFromPaise(b.hostPayablePaise)} to Host Account for ${b.reference}.`
+                      `8h hold complete! Admin deducted ${formatInrFromPaise(b.commissionPaise)} commission and credited ${formatInrFromPaise(b.hostPayablePaise)} to Owner Account for ${b.reference}.`
                     );
                   }}
                   style={{ marginTop: 10 }}

@@ -195,12 +195,14 @@ export function calculateStayQuote(
   checkInDate: string,
   checkOutDate: string,
   promoCode?: string,
-  unitId?: string
+  unitId?: string,
+  proGuestDiscountPct = 0
 ): {
   nights: number;
   nightlySubtotalPaise: number;
   cleaningFeePaise: number;
   discountPaise: number;
+  proGuestDiscountPaise: number;
   totalPaise: number;
   hasCustomOrWeekendRate: boolean;
 } {
@@ -223,12 +225,18 @@ export function calculateStayQuote(
 
   const cleaningFeePaise = apt.cleaningFeePaise;
   const cleanPromo = promoCode?.trim().toUpperCase();
-  const discountPaise =
+  const baseDiscountPaise =
     cleanPromo === 'ROAM500'
       ? 50000
       : nights >= 7
       ? Math.round((nightlySubtotalPaise * apt.longStayDiscountPct) / 100)
       : 0;
+
+  const proGuestDiscountPaise =
+    proGuestDiscountPct > 0
+      ? Math.round((nightlySubtotalPaise * proGuestDiscountPct) / 100)
+      : 0;
+  const discountPaise = baseDiscountPaise + proGuestDiscountPaise;
 
   const totalPaise = Math.max(10000, nightlySubtotalPaise + cleaningFeePaise - discountPaise);
   return {
@@ -236,6 +244,7 @@ export function calculateStayQuote(
     nightlySubtotalPaise,
     cleaningFeePaise,
     discountPaise,
+    proGuestDiscountPaise,
     totalPaise,
     hasCustomOrWeekendRate,
   };
@@ -248,7 +257,7 @@ export function getBookingStatusMeta(status: BookingStatus): {
 } {
   switch (status) {
     case 'awaiting_host_approval':
-      return { label: 'Awaiting Host', bg: SemanticColors.warningSoft, fg: SemanticColors.warning };
+      return { label: 'Awaiting Owner', bg: SemanticColors.warningSoft, fg: SemanticColors.warning };
     case 'awaiting_payment':
       return { label: 'Awaiting Payment', bg: BrandColors.warmGoldSoft, fg: BrandColors.warmGoldDark };
     case 'confirmed':
@@ -312,7 +321,7 @@ export function getSettlementStatusMeta(status: SettlementStatus): {
     case 'processing':
       return { label: 'Processing', bg: BrandColors.warmGoldSoft, fg: BrandColors.warmGoldDark };
     case 'settled':
-      return { label: 'Host Received', bg: SemanticColors.successSoft, fg: SemanticColors.success };
+      return { label: 'Owner Received', bg: SemanticColors.successSoft, fg: SemanticColors.success };
     case 'failed':
       return { label: 'Failed', bg: SemanticColors.dangerSoft, fg: SemanticColors.danger };
   }

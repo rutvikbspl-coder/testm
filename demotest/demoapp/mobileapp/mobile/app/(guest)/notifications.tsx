@@ -105,7 +105,7 @@ export default function GuestNotificationsScreen() {
           <EmptyState
             icon="notifications-off-outline"
             title="All caught up"
-            message="Booking updates, stay reminders, payment receipts, and host messages appear here."
+            message="Booking updates, stay reminders, payment receipts, and owner messages appear here."
           />
         ) : (
           list.map((item) => (

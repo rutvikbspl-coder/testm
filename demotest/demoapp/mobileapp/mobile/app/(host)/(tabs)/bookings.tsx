@@ -94,7 +94,7 @@ export default function HostBookingsScreen() {
   return (
     <ScreenWrapper padded={false} keyboardAvoid>
       <DemoBanner
-        roleLabel="HOST BOOKINGS"
+        roleLabel="OWNER BOOKINGS"
         onSwitchRole={() => {
           logout();
           router.replace('/(auth)/welcome');
@@ -220,7 +220,7 @@ export default function HostBookingsScreen() {
               ))}
             </View>
             <InputField
-              label="Host Notes (optional)"
+              label="Owner Notes (optional)"
               placeholder="e.g., Corporate guest, invoice requested"
               value={walkNotes}
               onChangeText={setWalkNotes}

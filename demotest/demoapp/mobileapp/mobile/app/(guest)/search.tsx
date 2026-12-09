@@ -10,6 +10,8 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ApartmentCard } from '../../src/components/ApartmentCard';
+import { PropertyMapView } from '../../src/components/PropertyMapView';
+import { AnimatedPropertyCard, PropertyFeedSkeleton } from '../../src/components/Skeleton';
 import { StayDateRangePicker } from '../../src/components/StayDateRangePicker';
 import {
   AppHeader,
@@ -22,21 +24,39 @@ import {
 } from '../../src/components/UI';
 import { useAppState } from '../../src/store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../src/theme/tokens';
+import { getEachStayDate, isValidIsoDateRange } from '../../src/utils/format';
 import {
-  addDaysIso,
-  calculateNights,
-  formatInrFromPaise,
-  getEachStayDate,
-  isValidIsoDateRange,
-} from '../../src/utils/format';
+  calculateDistanceKm,
+  detectDeviceGeoPoint,
+  geocodeAddressQuery,
+  GeoPoint,
+  inferCoordinatesFromAddress,
+} from '../../src/utils/location';
+import {
+  getProGuestApartmentIds,
+  isProOwnerRating,
+  isTravelersChoiceApartment,
+} from '../../src/utils/loyalty';
 
 const AMENITY_FILTERS = ['Wi-Fi', 'Full Kitchen', 'Air Conditioning', 'Workspace', 'Parking'];
-type SortOption = 'recommended' | 'price_asc' | 'price_desc' | 'rating';
+type SortOption = 'nearest' | 'recommended' | 'price_asc' | 'price_desc' | 'rating';
 
 export default function GuestSearchScreen() {
   const { mode } = useLocalSearchParams<{ mode?: string }>();
-  const { apartments, savedIds, toggleSaved } = useAppState();
+  const {
+    appMode,
+    isLoadingApartments,
+    refreshLiveApartments,
+    requireAccountForActivity,
+    apartments,
+    bookings,
+    currentUser,
+    savedIds,
+    toggleSaved,
+    notifyOwnerOfGuestInterest,
+  } = useAppState();
   const [cityQuery, setCityQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [selectedCity, setSelectedCity] = useState('All');
   const [checkInDate, setCheckInDate] = useState('2026-12-10');
   const [checkOutDate, setCheckOutDate] = useState('2026-12-13');
@@ -45,24 +65,80 @@ export default function GuestSearchScreen() {
   const [rooms, setRooms] = useState(1);
   const [maxPriceInr, setMaxPriceInr] = useState(100000);
   const [instantOnly, setInstantOnly] = useState(false);
-  const [minHostRating, setMinHostRating] = useState(4.5);
+  const [proOwnerOnly, setProOwnerOnly] = useState(false);
+  const [travelersChoiceOnly, setTravelersChoiceOnly] = useState(false);
   const [selectedAmenities, setSelectedAmenities] = useState<string[]>([]);
-  const [sortBy, setSortBy] = useState<SortOption>('recommended');
+  const [sortBy, setSortBy] = useState<SortOption>(mode === 'map' ? 'nearest' : 'recommended');
   const [viewMode, setViewMode] = useState<'list' | 'map'>(mode === 'map' ? 'map' : 'list');
   const [showFilters, setShowFilters] = useState(false);
   const [selectedMapAptId, setSelectedMapAptId] = useState<string | null>(null);
+  const [isSearching, setIsSearching] = useState(false);
+  const [detectingGps, setDetectingGps] = useState(false);
+  const [referencePoint, setReferencePoint] = useState<GeoPoint>(() => {
+    const inferred = inferCoordinatesFromAddress(undefined, undefined, currentUser?.city || 'Bengaluru');
+    return { lat: inferred.lat, lng: inferred.lng, label: inferred.label };
+  });
 
   useEffect(() => {
     if (mode === 'map' || mode === 'list') {
       setViewMode(mode);
+      if (mode === 'map') setSortBy('nearest');
     }
   }, [mode]);
+
+  useEffect(() => {
+    setIsSearching(true);
+    const timer = setTimeout(() => {
+      const clean = cityQuery.trim();
+      setDebouncedQuery(clean);
+      if (appMode === 'live') {
+        void refreshLiveApartments({
+          q: clean || undefined,
+          city: selectedCity !== 'All' ? selectedCity : undefined,
+        });
+      }
+      setIsSearching(false);
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [cityQuery, selectedCity, appMode]);
+
+  useEffect(() => {
+    if (!debouncedQuery) return;
+    let active = true;
+    void geocodeAddressQuery(debouncedQuery).then((pt) => {
+      if (active && pt) setReferencePoint(pt);
+    });
+    return () => {
+      active = false;
+    };
+  }, [debouncedQuery]);
+
+  const handleDetectGps = async () => {
+    setDetectingGps(true);
+    setIsSearching(true);
+    const gps = await detectDeviceGeoPoint();
+    if (gps) {
+      setReferencePoint(gps);
+    } else {
+      const inferred = inferCoordinatesFromAddress(undefined, undefined, currentUser?.city || 'Bengaluru');
+      setReferencePoint({ lat: inferred.lat, lng: inferred.lng, label: inferred.label });
+    }
+    setSortBy('nearest');
+    setDetectingGps(false);
+    setIsSearching(false);
+  };
+
+  const proGuestApartmentIds = useMemo(
+    () => new Set(getProGuestApartmentIds(bookings, currentUser?.id, currentUser?.email)),
+    [bookings, currentUser]
+  );
 
   const activeFilterCount =
     (selectedCity !== 'All' ? 1 : 0) +
     (maxPriceInr < 100000 ? 1 : 0) +
     (instantOnly ? 1 : 0) +
-    (minHostRating >= 4.8 ? 1 : 0) +
+    (proOwnerOnly ? 1 : 0) +
+    (travelersChoiceOnly ? 1 : 0) +
     (rooms > 1 ? 1 : 0) +
     selectedAmenities.length;
 
@@ -81,58 +157,76 @@ export default function GuestSearchScreen() {
 
   const totalGuests = adults + children;
 
-  const filtered = useMemo(() => {
-    const list = apartments.filter((apt) => {
-      if (apt.status !== 'published') return false;
-      if (selectedCity !== 'All' && apt.city !== selectedCity) return false;
-      if (
-        cityQuery.trim() &&
-        !`${apt.city} ${apt.neighborhood} ${apt.title}`
-          .toLowerCase()
-          .includes(cityQuery.trim().toLowerCase())
-      ) {
-        return false;
-      }
-      if (apt.maxGuests < totalGuests) return false;
-      if (apt.rooms < rooms) return false;
-      if (apt.nightlyRatePaise > maxPriceInr * 100) return false;
-      if (instantOnly && !apt.instantBook) return false;
-      if (apt.hostRating < minHostRating) return false;
-      for (const d of stayDates) {
-        const ov = apt.calendarOverrides[d];
-        if (ov && (ov.status === 'blocked' || ov.status === 'booked')) {
+  const filteredWithDistance = useMemo(() => {
+    const q = debouncedQuery.toLowerCase();
+    const list = apartments
+      .filter((apt) => {
+        if (apt.status !== 'published') return false;
+        if (selectedCity !== 'All' && apt.city !== selectedCity) return false;
+        if (
+          q &&
+          !`${apt.city} ${apt.neighborhood} ${apt.address} ${apt.title} ${apt.category} ${apt.hostName}`
+            .toLowerCase()
+            .includes(q)
+        ) {
           return false;
         }
-      }
-      for (const am of selectedAmenities) {
-        if (!apt.amenities.some((a) => a.toLowerCase().includes(am.toLowerCase()))) {
-          return false;
+        if (apt.maxGuests < totalGuests) return false;
+        if (apt.rooms < rooms) return false;
+        if (apt.nightlyRatePaise > maxPriceInr * 100) return false;
+        if (instantOnly && !apt.instantBook) return false;
+        if (proOwnerOnly && !isProOwnerRating(apt.hostRating)) return false;
+        if (travelersChoiceOnly && !isTravelersChoiceApartment(apt)) return false;
+        for (const d of stayDates) {
+          const ov = apt.calendarOverrides[d];
+          if (ov && (ov.status === 'blocked' || ov.status === 'booked')) {
+            return false;
+          }
         }
-      }
-      return true;
-    });
+        for (const am of selectedAmenities) {
+          if (!apt.amenities.some((a) => a.toLowerCase().includes(am.toLowerCase()))) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .map((apt) => ({
+        apartment: apt,
+        distanceKm: calculateDistanceKm(
+          referencePoint.lat,
+          referencePoint.lng,
+          apt.mapCoords.lat,
+          apt.mapCoords.lng
+        ),
+      }));
+
+    if (sortBy === 'nearest') {
+      return [...list].sort((a, b) => a.distanceKm - b.distanceKm);
+    }
     if (sortBy === 'price_asc') {
-      return [...list].sort((a, b) => a.nightlyRatePaise - b.nightlyRatePaise);
+      return [...list].sort((a, b) => a.apartment.nightlyRatePaise - b.apartment.nightlyRatePaise);
     }
     if (sortBy === 'price_desc') {
-      return [...list].sort((a, b) => b.nightlyRatePaise - a.nightlyRatePaise);
+      return [...list].sort((a, b) => b.apartment.nightlyRatePaise - a.apartment.nightlyRatePaise);
     }
     if (sortBy === 'rating') {
-      return [...list].sort((a, b) => b.rating - a.rating);
+      return [...list].sort((a, b) => b.apartment.rating - a.apartment.rating);
     }
     return list;
   }, [
     apartments,
     selectedCity,
-    cityQuery,
+    debouncedQuery,
     totalGuests,
     rooms,
     maxPriceInr,
     instantOnly,
-    minHostRating,
+    proOwnerOnly,
+    travelersChoiceOnly,
     stayDates,
     selectedAmenities,
     sortBy,
+    referencePoint,
   ]);
 
   const resetAllFilters = () => {
@@ -140,7 +234,8 @@ export default function GuestSearchScreen() {
     setCityQuery('');
     setMaxPriceInr(100000);
     setInstantOnly(false);
-    setMinHostRating(4.5);
+    setProOwnerOnly(false);
+    setTravelersChoiceOnly(false);
     setSelectedAmenities([]);
     setAdults(2);
     setChildren(0);
@@ -154,14 +249,28 @@ export default function GuestSearchScreen() {
     );
   };
 
-  const selectedMapApt = filtered.find((a) => a.id === selectedMapAptId) || filtered[0];
+  useEffect(() => {
+    if (!debouncedQuery || debouncedQuery.length < 2 || filteredWithDistance.length === 0) return;
+    const firstMatch = filteredWithDistance[0]?.apartment;
+    if (firstMatch) {
+      notifyOwnerOfGuestInterest({
+        type: 'search',
+        apartmentId: firstMatch.id,
+        query: debouncedQuery,
+      });
+    }
+  }, [debouncedQuery, filteredWithDistance.length]);
+
+  const selectedMapItem =
+    filteredWithDistance.find((item) => item.apartment.id === selectedMapAptId) ||
+    filteredWithDistance[0];
 
   return (
     <ScreenWrapper padded={false} keyboardAvoid>
-      <DemoBanner roleLabel="SEARCH" note="List & Interactive Map View" />
+      <DemoBanner roleLabel="SEARCH & GOOGLE MAPS" note="Nearest Properties & Smooth Search" />
       <AppHeader
-        title="Search Apartments"
-        subtitle={`${filtered.length} available stays`}
+        title="Search Stays"
+        subtitle={`${filteredWithDistance.length} available • Near ${referencePoint.label}`}
         onBack={() => router.back()}
         rightAction={
           <View style={styles.viewToggle}>
@@ -191,17 +300,27 @@ export default function GuestSearchScreen() {
 
       <View style={styles.container}>
         <InputField
-          placeholder="Search destination, neighborhood or apartment..."
+          placeholder="Search city, street address, neighborhood, or title..."
           value={cityQuery}
           onChangeText={setCityQuery}
           rightSlot={
-            <TouchableOpacity onPress={() => setShowFilters((s) => !s)}>
-              <Ionicons
-                name={showFilters ? 'chevron-up' : 'options-outline'}
-                size={20}
-                color={BrandColors.deepNavy}
-              />
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {cityQuery ? (
+                <TouchableOpacity onPress={() => setCityQuery('')}>
+                  <Ionicons name="close-circle" size={18} color={SemanticColors.textMuted} />
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity onPress={handleDetectGps}>
+                <Ionicons name="locate" size={19} color={BrandColors.warmGoldDark} />
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setShowFilters((s) => !s)}>
+                <Ionicons
+                  name={showFilters ? 'chevron-up' : 'options-outline'}
+                  size={20}
+                  color={BrandColors.deepNavy}
+                />
+              </TouchableOpacity>
+            </View>
           }
         />
 
@@ -228,7 +347,13 @@ export default function GuestSearchScreen() {
             return (
               <TouchableOpacity
                 key={city}
-                onPress={() => setSelectedCity(city)}
+                onPress={() => {
+                  setSelectedCity(city);
+                  if (city !== 'All') {
+                    const pt = inferCoordinatesFromAddress(undefined, undefined, city);
+                    setReferencePoint({ lat: pt.lat, lng: pt.lng, label: pt.label });
+                  }
+                }}
                 style={[styles.chip, active && styles.chipActive]}
               >
                 <Text style={[styles.chipText, active && styles.chipTextActive]}>{city}</Text>
@@ -244,10 +369,11 @@ export default function GuestSearchScreen() {
         >
           {(
             [
+              ['nearest', 'Nearest First'],
               ['recommended', 'Recommended'],
               ['price_asc', 'Price: Low–High'],
               ['price_desc', 'Price: High–Low'],
-              ['rating', 'Top Rated'],
+              ['rating', "Traveler's Top Rated"],
             ] as [SortOption, string][]
           ).map(([key, label]) => {
             const active = sortBy === key;
@@ -311,10 +437,20 @@ export default function GuestSearchScreen() {
             </View>
 
             <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>Host Rating 4.8+</Text>
+              <Text style={styles.switchLabel}>Pro Owner (4.85+ Rating)</Text>
               <Switch
-                value={minHostRating >= 4.8}
-                onValueChange={(v) => setMinHostRating(v ? 4.8 : 4.5)}
+                value={proOwnerOnly}
+                onValueChange={setProOwnerOnly}
+                trackColor={{ false: '#CBD5E1', true: BrandColors.warmGold }}
+                thumbColor={BrandColors.deepNavy}
+              />
+            </View>
+
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLabel}>Traveler&apos;s Choice Only</Text>
+              <Switch
+                value={travelersChoiceOnly}
+                onValueChange={setTravelersChoiceOnly}
                 trackColor={{ false: '#CBD5E1', true: BrandColors.warmGold }}
                 thumbColor={BrandColors.deepNavy}
               />
@@ -338,7 +474,9 @@ export default function GuestSearchScreen() {
           </Card>
         ) : null}
 
-        {filtered.length === 0 ? (
+        {isSearching || isLoadingApartments ? (
+          <PropertyFeedSkeleton count={3} />
+        ) : filteredWithDistance.length === 0 ? (
           <EmptyState
             icon="search-outline"
             title="No apartments match these filters"
@@ -347,17 +485,43 @@ export default function GuestSearchScreen() {
             onAction={resetAllFilters}
           />
         ) : viewMode === 'list' ? (
-          filtered.map((apt) => (
-            <ApartmentCard
-              key={apt.id}
-              apartment={apt}
-              isSaved={savedIds.includes(apt.id)}
-              onToggleSave={() => toggleSaved(apt.id)}
-              onPress={() =>
+          filteredWithDistance.map(({ apartment: apt, distanceKm }, idx) => (
+            <AnimatedPropertyCard key={apt.id} index={idx}>
+              <ApartmentCard
+                apartment={apt}
+                isSaved={savedIds.includes(apt.id)}
+                isProGuest={proGuestApartmentIds.has(apt.id)}
+                distanceKm={distanceKm}
+                onToggleSave={() => {
+                  if (!requireAccountForActivity('save properties', '/(guest)/search')) return;
+                  toggleSaved(apt.id);
+                }}
+                onPress={() =>
+                  router.push({
+                    pathname: '/(guest)/listing/[id]',
+                    params: {
+                      id: apt.id,
+                      checkInDate,
+                      checkOutDate,
+                      adults: String(adults),
+                      children: String(children),
+                    },
+                  })
+                }
+              />
+            </AnimatedPropertyCard>
+          ))
+        ) : (
+          <View>
+            <PropertyMapView
+              items={filteredWithDistance}
+              selectedId={selectedMapItem?.apartment.id}
+              onSelectApartment={(id) => setSelectedMapAptId(id)}
+              onOpenListing={(id) =>
                 router.push({
                   pathname: '/(guest)/listing/[id]',
                   params: {
-                    id: apt.id,
+                    id,
                     checkInDate,
                     checkOutDate,
                     adults: String(adults),
@@ -365,67 +529,29 @@ export default function GuestSearchScreen() {
                   },
                 })
               }
+              referencePoint={referencePoint}
+              onSelectReferencePoint={(pt) => {
+                setReferencePoint(pt);
+                setSortBy('nearest');
+              }}
+              onDetectGps={handleDetectGps}
+              detectingGps={detectingGps}
             />
-          ))
-        ) : (
-          <View>
-            <View style={styles.mapCanvas}>
-              <Text style={styles.mapTitle}>Interactive India City Pin Map (Demo)</Text>
-              <Text style={styles.mapSub}>
-                Live Google Maps SDK loads in Phase 2 EAS build. Tap any price pin below:
-              </Text>
-              {filtered.map((apt) => {
-                const isSelected = selectedMapApt?.id === apt.id;
-                return (
-                  <TouchableOpacity
-                    key={apt.id}
-                    onPress={() => setSelectedMapAptId(apt.id)}
-                    style={[
-                      styles.mapPin,
-                      {
-                        left: `${apt.mapCoords.xPercent}%`,
-                        top: `${apt.mapCoords.yPercent}%`,
-                      },
-                      isSelected && styles.mapPinActive,
-                    ]}
-                  >
-                    <Text style={[styles.mapPinText, isSelected && styles.mapPinTextActive]}>
-                      {formatInrFromPaise(apt.nightlyRatePaise)}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.cityRow}
-            >
-              {filtered.map((apt) => {
-                const isSelected = selectedMapApt?.id === apt.id;
-                return (
-                  <TouchableOpacity
-                    key={`pinchip_${apt.id}`}
-                    onPress={() => setSelectedMapAptId(apt.id)}
-                    style={[styles.chip, isSelected && styles.chipActive]}
-                  >
-                    <Text style={[styles.chipText, isSelected && styles.chipTextActive]}>
-                      {apt.city} • {formatInrFromPaise(apt.nightlyRatePaise)}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-            {selectedMapApt ? (
+            {selectedMapItem ? (
               <ApartmentCard
-                apartment={selectedMapApt}
-                isSaved={savedIds.includes(selectedMapApt.id)}
-                onToggleSave={() => toggleSaved(selectedMapApt.id)}
+                apartment={selectedMapItem.apartment}
+                isSaved={savedIds.includes(selectedMapItem.apartment.id)}
+                isProGuest={proGuestApartmentIds.has(selectedMapItem.apartment.id)}
+                distanceKm={selectedMapItem.distanceKm}
+                onToggleSave={() => {
+                  if (!requireAccountForActivity('save properties', '/(guest)/search')) return;
+                  toggleSaved(selectedMapItem.apartment.id);
+                }}
                 onPress={() =>
                   router.push({
                     pathname: '/(guest)/listing/[id]',
                     params: {
-                      id: selectedMapApt.id,
+                      id: selectedMapItem.apartment.id,
                       checkInDate,
                       checkOutDate,
                       adults: String(adults),
@@ -475,8 +601,6 @@ const styles = StyleSheet.create({
   sortText: { fontSize: 11, fontWeight: '700', color: SemanticColors.textSecondary },
   sortTextActive: { color: BrandColors.warmGoldDark },
   filterCard: { marginBottom: Spacing.lg },
-  dateRow: { flexDirection: 'row', gap: 10 },
-  dateCol: { flex: 1 },
   subLabel: {
     ...Typography.caption,
     color: BrandColors.deepNavy,
@@ -493,33 +617,4 @@ const styles = StyleSheet.create({
   },
   switchLabel: { ...Typography.bodyMedium, color: BrandColors.charcoal },
   amenityWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  mapCanvas: {
-    height: 300,
-    borderRadius: Radii.lg,
-    backgroundColor: '#DCE5F0',
-    borderWidth: 1,
-    borderColor: SemanticColors.borderStrong,
-    padding: Spacing.md,
-    position: 'relative',
-    marginBottom: Spacing.lg,
-    overflow: 'hidden',
-  },
-  mapTitle: { ...Typography.h3, color: BrandColors.deepNavy },
-  mapSub: { ...Typography.caption, color: SemanticColors.textSecondary, marginTop: 2 },
-  mapPin: {
-    position: 'absolute',
-    backgroundColor: BrandColors.white,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
-    borderWidth: 1.5,
-    borderColor: BrandColors.deepNavy,
-  },
-  mapPinActive: {
-    backgroundColor: BrandColors.deepNavy,
-    borderColor: BrandColors.warmGold,
-  },
-  mapPinText: { fontSize: 12, fontWeight: '800', color: BrandColors.deepNavy },
-  mapPinTextActive: { color: BrandColors.warmGold },
 });
-

@@ -44,7 +44,7 @@ export default function HostNotificationsScreen() {
 
   return (
     <ScreenWrapper padded={false}>
-      <DemoBanner roleLabel="HOST ALERTS & REMINDERS" note="Live reminders, bookings & 8h payouts" />
+      <DemoBanner roleLabel="OWNER ALERTS & REMINDERS" note="Live reminders, bookings & 8h payouts" />
       <AppHeader
         title="Notifications & Reminders"
         subtitle="Real-time stay reminders & Admin Escrow updates"
@@ -66,7 +66,7 @@ export default function HostNotificationsScreen() {
         ) : null}
 
         <Card style={styles.simCard}>
-          <Text style={styles.simTitle}>Active Host Reminders</Text>
+          <Text style={styles.simTitle}>Active Owner Reminders</Text>
           <Text style={styles.simLine}>
             • Pending Approvals: {pendingReq.length} | Active In-House: {inHouse.length} | Unread Messages: {unreadMsgs}
           </Text>

@@ -9,6 +9,7 @@ import {
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  AccountRequiredGate,
   AppHeader,
   Badge,
   Button,
@@ -75,7 +76,7 @@ const POLICIES: CancellationPolicy[] = ['Flexible', 'Moderate', 'Strict'];
 
 const STEP_TITLES = [
   'Tell us about your place',
-  'Location, host profile & capacity',
+  'Location, owner profile & capacity',
   'Photos, amenities & pricing',
   'KYC, ownership docs & payouts',
   'Review & publish your stay',
@@ -84,6 +85,19 @@ const STEP_TITLES = [
 export default function BecomeHostWizardScreen() {
   const { appMode, currentUser, becomeHost, zeroCommissionDemo, switchRole, showToast } =
     useAppState();
+
+  if (!currentUser) {
+    return (
+      <ScreenWrapper padded={false}>
+        <AppHeader title="Become an Owner" onBack={() => router.back()} />
+        <AccountRequiredGate
+          title="Create an Account First"
+          message="Register your account with email & KYC first before listing your property as an Owner."
+          redirectPath="/(guest)/become-host"
+        />
+      </ScreenWrapper>
+    );
+  }
   const isAlreadyHost = Boolean(currentUser?.roles.includes('host'));
 
   const [step, setStep] = useState(1);
@@ -98,11 +112,11 @@ export default function BecomeHostWizardScreen() {
 
   // Step 2: Location & Capacity
   const [businessName, setBusinessName] = useState(
-    currentUser?.hostProfile?.businessName || `${currentUser?.name || 'Roamverly'} Stays`
+    currentUser?.hostProfile?.businessName || `${currentUser?.name || 'B&B'} Stays`
   );
   const [hostBio, setHostBio] = useState(
     currentUser?.hostProfile?.bio ||
-      'Verified Roamverly Host offering spotless stays, fast Wi-Fi, and seamless self check-in.'
+      'Verified Bistro & Bed Owner offering spotless stays, fast Wi-Fi, and seamless self check-in.'
   );
   const [city, setCity] = useState(currentUser?.city || 'Bengaluru');
   const [neighborhood, setNeighborhood] = useState('Indiranagar');
@@ -179,7 +193,7 @@ export default function BecomeHostWizardScreen() {
     setError(undefined);
     if (step === 2) {
       if (!businessName.trim() || !city.trim() || !address.trim()) {
-        setError('Please enter your Host/Residence name, city, and full property address.');
+        setError('Please enter your Owner/Residence name, city, and full property address.');
         return false;
       }
     }
@@ -204,7 +218,7 @@ export default function BecomeHostWizardScreen() {
         return false;
       }
       if (!propertyDocUploaded) {
-        setError('Upload Property Ownership / Society NOC document for host compliance.');
+        setError('Upload Property Ownership / Society NOC document for owner compliance.');
         return false;
       }
       if (!bankName.trim() || accountNumber.replace(/\D/g, '').length < 6 || ifscCode.trim().length < 8) {
@@ -212,7 +226,7 @@ export default function BecomeHostWizardScreen() {
         return false;
       }
       if (!agreedStandards) {
-        setError('Please accept the Roamverly Host Standards & Chat Privacy pledge.');
+        setError('Please accept the Bistro & Bed Owner Standards & Chat Privacy pledge.');
         return false;
       }
     }
@@ -279,7 +293,7 @@ export default function BecomeHostWizardScreen() {
           checkInGuide: {
             accessMethod,
             accessCode: accessCode.trim() || '2409#',
-            wifiName: `${buildingName.trim().replace(/\s+/g, '_') || 'Roamverly'}_WiFi`,
+            wifiName: `${buildingName.trim().replace(/\s+/g, '_') || 'BistroBed'}_WiFi`,
             wifiPassword: 'StayWelcome26',
             arrivalNotes:
               'Self check-in door PIN unlocks automatically after payment confirmation.',
@@ -317,7 +331,7 @@ export default function BecomeHostWizardScreen() {
             />
           ) : (
             <Button
-              title="Publish Listing & Open Host Mode"
+              title="Publish Listing & Open Owner Mode"
               variant="gold"
               icon="rocket-outline"
               onPress={() => handleLaunch('published')}
@@ -328,11 +342,11 @@ export default function BecomeHostWizardScreen() {
       }
     >
       <DemoBanner
-        roleLabel="AIRBNB-STYLE HOST ONBOARDING"
-        note="Same account works for Guest & Host — switch anytime"
+        roleLabel="AIRBNB-STYLE OWNER ONBOARDING"
+        note="Same account works for Guest & Owner — switch anytime"
       />
       <AppHeader
-        title="Become a Roamverly Host"
+        title="Become a Bistro & Bed Owner"
         subtitle={`Step ${step} of 5 • ${STEP_TITLES[step - 1]}`}
         onBack={() => router.back()}
         rightAction={
@@ -344,7 +358,7 @@ export default function BecomeHostWizardScreen() {
               }}
               style={styles.hostSwitchPill}
             >
-              <Text style={styles.hostSwitchText}>Host Mode</Text>
+              <Text style={styles.hostSwitchText}>Owner Mode</Text>
             </TouchableOpacity>
           ) : undefined
         }
@@ -376,9 +390,9 @@ export default function BecomeHostWizardScreen() {
                 bg="rgba(233,162,59,0.2)"
                 fg={BrandColors.warmGold}
               />
-              <Text style={styles.heroTitle}>It’s easy to get started on Roamverly</Text>
+              <Text style={styles.heroTitle}>It’s easy to get started on Bistro &amp; Bed</Text>
               <Text style={styles.heroSub}>
-                Just like Airbnb, you apply once with your existing Guest account and switch smoothly between Guest trips and Host operations anytime.
+                Just like Airbnb, you apply once with your existing Guest account and switch smoothly between Guest trips and Owner operations anytime.
               </Text>
               <View style={styles.heroSteps}>
                 <View style={styles.heroStepItem}>
@@ -453,15 +467,15 @@ export default function BecomeHostWizardScreen() {
         {step === 2 ? (
           <>
             <Card>
-              <Text style={styles.sectionHeading}>Host Identity & Property Location</Text>
+              <Text style={styles.sectionHeading}>Owner Identity & Property Location</Text>
               <InputField
-                label="Host / Residence Brand Name"
+                label="Owner / Residence Brand Name"
                 value={businessName}
                 onChangeText={setBusinessName}
                 placeholder="e.g., Kulkarni Serviced Homes"
               />
               <InputField
-                label="Host Bio (Shown to Guests)"
+                label="Owner Bio (Shown to Guests)"
                 value={hostBio}
                 onChangeText={setHostBio}
                 multiline
@@ -711,7 +725,7 @@ export default function BecomeHostWizardScreen() {
             <Card>
               <Text style={styles.sectionHeading}>Identity KYC & Property Ownership</Text>
               <InputField
-                label="Host Contact Phone (Unlocked in chat only during Check-In)"
+                label="Owner Contact Phone (Unlocked in chat only during Check-In)"
                 value={contactPhone}
                 onChangeText={setContactPhone}
               />
@@ -837,7 +851,7 @@ export default function BecomeHostWizardScreen() {
 
               <View style={styles.switchRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.switchTitle}>Roamverly Host Standards & Privacy Pledge</Text>
+                  <Text style={styles.switchTitle}>Bistro &amp; Bed Owner Standards &amp; Privacy Pledge</Text>
                   <Text style={styles.switchSub}>
                     Keep all payments on Roamverly, never ask guests for IDs/numbers in chat, and ensure clean check-in.
                   </Text>
@@ -861,7 +875,7 @@ export default function BecomeHostWizardScreen() {
                 bg={SemanticColors.successSoft}
                 fg={SemanticColors.success}
               />
-              <Text style={styles.reviewHeading}>Review Your Host Application & First Stay</Text>
+              <Text style={styles.reviewHeading}>Review Your Owner Application & First Stay</Text>
               {galleryImages[0] ? (
                 <ListingImage uri={galleryImages[0]} style={styles.reviewCover} label={city} />
               ) : null}
@@ -893,7 +907,7 @@ export default function BecomeHostWizardScreen() {
               </View>
               <Divider />
               <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>Host Brand</Text>
+                <Text style={styles.summaryLabel}>Owner Brand</Text>
                 <Text style={styles.summaryVal}>{businessName}</Text>
               </View>
               <View style={styles.summaryRow}>
@@ -910,7 +924,7 @@ export default function BecomeHostWizardScreen() {
               </View>
 
               <Button
-                title="Save as Draft & Open Host Mode"
+                title="Save as Draft & Open Owner Mode"
                 variant="outline"
                 size="sm"
                 onPress={() => handleLaunch('draft')}

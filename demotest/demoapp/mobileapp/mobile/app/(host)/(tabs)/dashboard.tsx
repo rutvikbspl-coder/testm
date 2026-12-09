@@ -57,7 +57,22 @@ export default function HostDashboardScreen() {
     .filter((c) => c.hostId === hostId)
     .reduce((s, c) => s + c.unreadForHost, 0);
 
+  const guestInterestAlerts = notifications.filter(
+    (n) =>
+      n.recipientRole === 'host' &&
+      !n.read &&
+      (n.title.includes('Guest Viewing') || n.title.includes('Guest Searched'))
+  );
+
   const liveReminders = [
+    guestInterestAlerts.length > 0
+      ? {
+          id: 'rem_interest',
+          icon: 'eye-outline' as const,
+          text: `${guestInterestAlerts[0].body}`,
+          onPress: () => router.push('/(host)/notifications'),
+        }
+      : null,
     pendingRequests.length > 0
       ? {
           id: 'rem_req',
@@ -101,8 +116,8 @@ export default function HostDashboardScreen() {
   return (
     <ScreenWrapper padded={false}>
       <DemoBanner
-        roleLabel="HOST"
-        note={currentUser?.hostProfile?.businessName || 'Host Workspace'}
+        roleLabel="OWNER"
+        note={currentUser?.hostProfile?.businessName || 'Owner Workspace'}
         onSwitchRole={() => {
           logout();
           router.replace('/(auth)/welcome');
@@ -153,7 +168,7 @@ export default function HostDashboardScreen() {
                 Payout Bank: {currentUser?.hostProfile?.payoutBankLabel || 'HDFC Bank •••• 4821'}
               </Text>
               <Text style={styles.bankSub}>
-                Admin Hold → Host Net (Gross − Commission): {formatInrFromPaise(commissionTotalPaise)} deducted • Rate:{' '}
+                Admin Hold → Owner Net (Gross − Commission): {formatInrFromPaise(commissionTotalPaise)} deducted • Rate:{' '}
                 {zeroCommissionDemo ? '₹0 (Demo)' : '₹1,000 fixed'}
               </Text>
             </View>
@@ -200,7 +215,7 @@ export default function HostDashboardScreen() {
             <Text style={[styles.kpiVal, { color: SemanticColors.success }]}>
               {formatInrFromPaise(settledTotalPaise)}
             </Text>
-            <Text style={styles.kpiLabel}>Host Received (+8h)</Text>
+            <Text style={styles.kpiLabel}>Owner Received (+8h)</Text>
           </Card>
         </View>
 

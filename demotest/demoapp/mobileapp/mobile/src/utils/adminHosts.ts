@@ -163,7 +163,7 @@ export function buildAdminHostsList({
       sampleApt?.hostName ||
       sampleBkg?.hostName ||
       samplePay?.hostName ||
-      'Roamverly Host';
+      'Bistro & Bed Owner';
 
     const initials =
       (liveUserHost ? currentUser?.initials : undefined) ||
@@ -205,7 +205,7 @@ export function buildAdminHostsList({
       bio:
         liveUserHost?.bio ||
         seeded.bio ||
-        'Verified Roamverly Host offering serviced apartments with transparent house rules.',
+        'Verified Bistro & Bed Owner offering serviced apartments with transparent house rules.',
       address:
         liveUserHost?.address ||
         seeded.address ||

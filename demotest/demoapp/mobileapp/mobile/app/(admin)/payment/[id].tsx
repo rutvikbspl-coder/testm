@@ -73,14 +73,14 @@ export default function AdminPaymentDetailScreen() {
             </>
           ) : null}
           <Row label="Guest Reference" value={`${tx.guestName} (${tx.guestId})`} />
-          <Row label="Host Reference" value={`${tx.hostName} (${tx.hostId})`} />
+          <Row label="Owner Reference" value={`${tx.hostName} (${tx.hostId})`} />
           <TouchableOpacity
             onPress={() =>
               router.push({ pathname: '/(admin)/host/[id]', params: { id: tx.hostId } })
             }
             style={styles.hostProfileBtn}
           >
-            <Text style={styles.hostProfileBtnText}>Inspect Host Profile & KYC →</Text>
+            <Text style={styles.hostProfileBtnText}>Inspect Owner Profile & KYC →</Text>
           </TouchableOpacity>
         </Card>
 
@@ -139,8 +139,8 @@ export default function AdminPaymentDetailScreen() {
           <Row
             label={
               tx.settlementStatus === 'settled'
-                ? '4. Host Account Received (8h+)'
-                : '4. Host Account Pending (After 8h)'
+                ? '4. Owner Account Received (8h+)'
+                : '4. Owner Account Pending (After 8h)'
             }
             value={formatInrFromPaise(tx.hostPayablePaise)}
           />

@@ -33,6 +33,10 @@ export function createRoamverlyServer() {
   });
 
   io.on('connection', (socket) => {
+    const uid = socket.data.auth?.userId;
+    if (uid) {
+      socket.join(`user:${uid}`);
+    }
     socket.on('chat:join', (conversationId: string) => {
       if (conversationId) socket.join(`conv:${conversationId}`);
     });

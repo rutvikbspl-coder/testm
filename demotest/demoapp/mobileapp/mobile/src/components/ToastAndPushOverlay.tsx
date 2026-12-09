@@ -94,7 +94,7 @@ export function ToastAndPushOverlay() {
           </View>
           <View style={styles.copy}>
             <View style={styles.topLine}>
-              <Text style={styles.appTag}>ROAMVERLY</Text>
+              <Text style={styles.appTag}>BISTRO &amp; BED</Text>
               <Text style={styles.nowTag}>now</Text>
             </View>
             <Text style={styles.title} numberOfLines={1}>

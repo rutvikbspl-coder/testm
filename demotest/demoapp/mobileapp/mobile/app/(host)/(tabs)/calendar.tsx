@@ -159,7 +159,7 @@ export default function HostCalendarScreen() {
   return (
     <ScreenWrapper padded={false} keyboardAvoid>
       <DemoBanner
-        roleLabel="HOST CALENDAR & PRICING"
+        roleLabel="OWNER CALENDAR & PRICING"
         onSwitchRole={() => {
           logout();
           router.replace('/(auth)/welcome');

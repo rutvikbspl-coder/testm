@@ -109,7 +109,7 @@ export default function AdminReviewsModerationScreen() {
             onPress={() => router.replace('/(admin)/hosts')}
             style={styles.modePill}
           >
-            <Text style={styles.modePillText}>Host Profiles</Text>
+            <Text style={styles.modePillText}>Owner Profiles</Text>
           </TouchableOpacity>
         </View>
 
@@ -123,7 +123,7 @@ export default function AdminReviewsModerationScreen() {
         />
 
         <InputField
-          placeholder="Search guest, host, property, unit or comment..."
+          placeholder="Search guest, owner, property, unit or comment..."
           value={query}
           onChangeText={setQuery}
         />
@@ -192,7 +192,7 @@ export default function AdminReviewsModerationScreen() {
                     extraFooter={
                       <View style={{ marginTop: 6 }}>
                         <InputField
-                          label="Admin Moderation Note (visible to Host & Guest)"
+                          label="Admin Moderation Note (visible to Owner & Guest)"
                           placeholder="e.g., Redacted contact details per policy"
                           value={
                             adminNotesDraft[rev.id] !== undefined
@@ -225,8 +225,8 @@ export default function AdminReviewsModerationScreen() {
                       }
                     >
                       <Text style={styles.meta}>
-                        Host: {apt?.hostName || 'Host'}{' '}
-                        {apt ? '• Inspect Host →' : ''}
+                        Owner: {apt?.hostName || 'Owner'}{' '}
+                        {apt ? '• Inspect Owner →' : ''}
                         {rev.unitCode ? ` • ${rev.unitCode}` : ''} • {rev.createdAt}
                         {rev.updatedAt ? ` (Edited ${rev.updatedAt})` : ''}
                       </Text>
@@ -243,7 +243,7 @@ export default function AdminReviewsModerationScreen() {
                   />
                   {rev.reported ? (
                     <Badge
-                      label="Flagged by Host"
+                      label="Flagged by Owner"
                       bg={SemanticColors.warningSoft}
                       fg={SemanticColors.warning}
                     />
@@ -251,7 +251,7 @@ export default function AdminReviewsModerationScreen() {
                 </View>
 
                 {rev.reportReason ? (
-                  <Text style={styles.flagReason}>Host Flag Reason: {rev.reportReason}</Text>
+                  <Text style={styles.flagReason}>Owner Flag Reason: {rev.reportReason}</Text>
                 ) : null}
 
                 <Text style={styles.body}>{rev.comment}</Text>
@@ -265,7 +265,7 @@ export default function AdminReviewsModerationScreen() {
 
                 {rev.hostReply ? (
                   <View style={styles.replyBox}>
-                    <Text style={styles.replyLabel}>Host Reply:</Text>
+                    <Text style={styles.replyLabel}>Owner Reply:</Text>
                     <Text style={styles.replyText}>{rev.hostReply}</Text>
                   </View>
                 ) : null}
@@ -304,7 +304,7 @@ export default function AdminReviewsModerationScreen() {
                       variant="primary"
                       onPress={() => {
                         moderateReviewByAdmin(rev.id, { reported: false });
-                        setNotice('Marked host flag as resolved.');
+                        setNotice('Marked owner flag as resolved.');
                       }}
                       style={{ flex: 1 }}
                     />

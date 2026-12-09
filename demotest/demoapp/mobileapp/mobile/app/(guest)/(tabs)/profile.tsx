@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { pickAndUploadImage } from '../../../src/utils/cloudinary';
 import {
+  AccountRequiredGate,
   AppHeader,
   Badge,
   Button,
@@ -16,11 +17,18 @@ import {
 } from '../../../src/components/UI';
 import { useAppState } from '../../../src/store/AppStateContext';
 import { BrandColors, BrandMeta, Radii, SemanticColors, Spacing, Typography } from '../../../src/theme/tokens';
+import {
+  getProGuestApartmentIds,
+  getPropertyBookingCountForGuest,
+  PRO_GUEST_DISCOUNT_PCT,
+  PRO_GUEST_REQUIRED_BOOKINGS,
+} from '../../../src/utils/loyalty';
 
 export default function GuestProfileScreen() {
   const {
     appMode,
     currentUser,
+    apartments,
     reviews,
     bookings,
     updateProfile,
@@ -30,6 +38,8 @@ export default function GuestProfileScreen() {
     savedIds,
     showToast,
   } = useAppState();
+  const proGuestAptIds = getProGuestApartmentIds(bookings, currentUser?.id, currentUser?.email);
+  const proGuestApartments = apartments.filter((a) => proGuestAptIds.includes(a.id));
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingKyc, setUploadingKyc] = useState(false);
   const myReviewCount = reviews.filter((r) => r.guestId === currentUser?.id).length;
@@ -68,8 +78,15 @@ export default function GuestProfileScreen() {
           router.replace('/(auth)/welcome');
         }}
       />
-      <AppHeader title="Profile & Account" subtitle={currentUser?.email} />
+      <AppHeader title="Profile & Account" subtitle={currentUser?.email || 'Guest Preview'} />
 
+      {!currentUser ? (
+        <AccountRequiredGate
+          title="Your Bistro & Bed Account"
+          message="Register an account or sign in first to access KYC, Pro Guest 10% loyalty perks, and Owner tools."
+          redirectPath="/(guest)/profile"
+        />
+      ) : (
       <View style={styles.wrap}>
         {notice ? (
           <StatusBanner tone="success" message={notice} onDismiss={() => setNotice(undefined)} />
@@ -111,7 +128,7 @@ export default function GuestProfileScreen() {
                 <Ionicons
                   name={uploadingAvatar ? 'hourglass-outline' : 'camera'}
                   size={12}
-                  color={BrandColors.deepNavy}
+                  color={BrandColors.white}
                 />
               </View>
             </TouchableOpacity>
@@ -121,7 +138,7 @@ export default function GuestProfileScreen() {
                 {currentUser?.city} • {currentUser?.phone}
               </Text>
               <Badge
-                label={isAlsoHost ? 'Guest & Host Account' : 'Guest Account'}
+                label={isAlsoHost ? 'Guest & Owner Account' : 'Guest Account'}
                 bg={BrandColors.warmGoldSoft}
                 fg={BrandColors.warmGoldDark}
               />
@@ -230,19 +247,64 @@ export default function GuestProfileScreen() {
           />
         </Card>
 
+        <Card style={{ gap: 8 }}>
+          <View style={styles.profileRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardHeading}>Pro Guest Loyalty Rewards</Text>
+              <Text style={styles.supportText}>
+                Book any property {PRO_GUEST_REQUIRED_BOOKINGS} times to earn Pro Guest status and
+                unlock {PRO_GUEST_DISCOUNT_PCT}% off every stay at that residence.
+              </Text>
+            </View>
+            <Badge
+              label={`${proGuestApartments.length} Unlocked`}
+              bg={BrandColors.warmGoldSoft}
+              fg={BrandColors.warmGoldDark}
+            />
+          </View>
+          {proGuestApartments.length > 0 ? (
+            proGuestApartments.map((apt) => {
+              const count = getPropertyBookingCountForGuest(
+                bookings,
+                currentUser?.id,
+                currentUser?.email,
+                apt.id
+              );
+              return (
+                <TouchableOpacity
+                  key={apt.id}
+                  onPress={() =>
+                    router.push({ pathname: '/(guest)/listing/[id]', params: { id: apt.id } })
+                  }
+                  style={styles.menuRow}
+                >
+                  <Ionicons name="sparkles" size={18} color={BrandColors.warmGoldDark} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.menuText}>{apt.title}</Text>
+                    <Text style={styles.supportText}>
+                      {count} stays • PRO GUEST {PRO_GUEST_DISCOUNT_PCT}% OFF active
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={SemanticColors.textMuted} />
+                </TouchableOpacity>
+              );
+            })
+          ) : null}
+        </Card>
+
         <Card style={styles.hostCtaCard}>
           <Text style={styles.hostCtaTitle}>
-            {isAlsoHost ? 'Switch to Host Workspace' : 'Roamverly Your Place (Become a Host)'}
+            {isAlsoHost ? 'Switch to Owner Workspace' : 'List Your Place (Become an Owner)'}
           </Text>
           <Text style={styles.hostCtaSub}>
             {isAlsoHost
               ? 'Manage your listings, units, calendar rates, guest arrivals & Checkout+8h earnings.'
-              : 'Apply with your same Guest account via our 5-step Airbnb-style onboarding: place details, photos, pricing, Aadhaar/PAN KYC & payouts.'}
+              : 'Apply with your same Guest account via our 5-step onboarding: place details, photos, pricing, Aadhaar/PAN KYC & payouts.'}
           </Text>
           {isAlsoHost ? (
             <View style={{ gap: 8 }}>
               <Button
-                title="Open Host Mode"
+                title="Open Owner Mode"
                 variant="gold"
                 icon="key-outline"
                 onPress={() => {
@@ -251,7 +313,7 @@ export default function GuestProfileScreen() {
                 }}
               />
               <Button
-                title="+ Add Another Place via Host Wizard"
+                title="+ Add Another Place via Owner Wizard"
                 variant="outline"
                 size="sm"
                 onPress={() => router.push('/(guest)/become-host')}
@@ -259,7 +321,7 @@ export default function GuestProfileScreen() {
             </View>
           ) : (
             <Button
-              title="Start Host Onboarding"
+              title="Start Owner Onboarding"
               variant="gold"
               icon="add-circle-outline"
               onPress={() => router.push('/(guest)/become-host')}
@@ -338,8 +400,8 @@ export default function GuestProfileScreen() {
           </TouchableOpacity>
           {showLegal ? (
             <Text style={styles.legalBody}>
-              Roamverly stores booking snapshots, encrypted verification references, and audit logs.
-              In Phase 1 demo mode, no real payments or personal records are transmitted.
+              Bistro &amp; Bed stores booking snapshots, encrypted verification references, and audit logs.
+              In demo mode, sample records are isolated from production payments.
             </Text>
           ) : null}
         </Card>
@@ -388,6 +450,7 @@ export default function GuestProfileScreen() {
           />
         )}
       </View>
+      )}
     </ScreenWrapper>
   );
 }

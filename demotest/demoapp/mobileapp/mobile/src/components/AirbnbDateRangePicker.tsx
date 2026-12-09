@@ -465,5 +465,5 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     alignItems: 'center',
   },
-  applyBtnText: { ...Typography.bodySemi, color: BrandColors.deepNavy },
+  applyBtnText: { ...Typography.bodySemi, color: BrandColors.white },
 });

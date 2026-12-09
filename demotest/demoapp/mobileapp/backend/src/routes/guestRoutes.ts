@@ -11,6 +11,9 @@ import {
   computeBookingQuote,
   createBookingWithAtomicHold,
   enumerateStayNights,
+  getGuestPropertyBookingCount,
+  PRO_GUEST_DISCOUNT_PCT,
+  PRO_GUEST_REQUIRED_STAYS,
 } from '../services/bookingService';
 import {
   createPaymentOrderForBooking,
@@ -33,6 +36,8 @@ guestRouter.get('/apartments', async (req, res) => {
 
   const [items, total] = await Promise.all([
     ApartmentModel.find(filter)
+      .populate('hostUserId', 'name phone')
+      .populate('hostProfileId', 'businessName rating reviewCount')
       .sort({ featured: -1, rating: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -58,10 +63,14 @@ guestRouter.get('/apartments/search', async (req, res) => {
   if (req.query.instantBook === 'true') filter.instantBook = true;
   if (req.query.q) {
     const regex = new RegExp(String(req.query.q), 'i');
-    filter.$or = [{ title: regex }, { city: regex }, { neighborhood: regex }];
+    filter.$or = [{ title: regex }, { city: regex }, { neighborhood: regex }, { address: regex }];
   }
 
-  let candidates = await ApartmentModel.find(filter).sort({ rating: -1 }).lean();
+  let candidates = await ApartmentModel.find(filter)
+    .populate('hostUserId', 'name phone')
+    .populate('hostProfileId', 'businessName rating reviewCount')
+    .sort({ rating: -1 })
+    .lean();
 
   if (req.query.checkInDate && req.query.checkOutDate) {
     const nights = enumerateStayNights(
@@ -87,7 +96,10 @@ guestRouter.get('/apartments/search', async (req, res) => {
 
 // G04 Apartment Details & Reviews
 guestRouter.get('/apartments/:id', async (req, res) => {
-  const apartment = await ApartmentModel.findById(req.params.id).lean();
+  const apartment = await ApartmentModel.findById(req.params.id)
+    .populate('hostUserId', 'name phone')
+    .populate('hostProfileId', 'businessName rating reviewCount')
+    .lean();
   if (!apartment) throw new AppError(404, 'NOT_FOUND', 'Apartment not found');
   const reviews = await ReviewModel.find({ apartmentId: apartment._id })
     .sort({ createdAt: -1 })
@@ -142,13 +154,26 @@ guestRouter.post('/bookings/quote', requireAuth, async (req, res) => {
     throw new AppError(404, 'APARTMENT_UNAVAILABLE', 'Apartment not found');
   }
   const nightsList = enumerateStayNights(parsed.data.checkInDate, parsed.data.checkOutDate);
+  const propertyBookingsCount = await getGuestPropertyBookingCount(
+    req.auth!.userId,
+    apartment._id
+  );
+  const isProGuest = propertyBookingsCount >= PRO_GUEST_REQUIRED_STAYS;
   const quote = computeBookingQuote({
     apartment,
     nightsList,
     promoCode: parsed.data.promoCode,
+    proGuestDiscountPct: isProGuest ? PRO_GUEST_DISCOUNT_PCT : 0,
   });
 
-  res.json({ quote, instantBook: apartment.instantBook, policy: apartment.cancellationPolicy });
+  res.json({
+    quote,
+    instantBook: apartment.instantBook,
+    policy: apartment.cancellationPolicy,
+    isProGuest,
+    propertyBookingsCount,
+    proGuestDiscountPct: isProGuest ? PRO_GUEST_DISCOUNT_PCT : 0,
+  });
 });
 
 guestRouter.post('/bookings', requireAuth, requireRole('guest', 'host'), async (req, res) => {

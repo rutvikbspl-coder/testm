@@ -73,7 +73,7 @@ export default function HostUnitsScreen() {
 
   return (
     <ScreenWrapper padded={false} keyboardAvoid>
-      <DemoBanner roleLabel="UNIT MAPPING" note="Host -> Property -> Physical Units -> Bookings" />
+      <DemoBanner roleLabel="UNIT MAPPING" note="Owner -> Property -> Physical Units -> Bookings" />
       <AppHeader
         title="Apartment Units"
         subtitle="Physical unit inventory & reservation mapping"

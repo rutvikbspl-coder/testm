@@ -42,9 +42,9 @@ export default function AdminHostProfileDetailScreen() {
   if (!host) {
     return (
       <ScreenWrapper padded={false}>
-        <AppHeader title="Host Profile" onBack={() => router.back()} />
+        <AppHeader title="Owner Profile" onBack={() => router.back()} />
         <View style={{ padding: 20 }}>
-          <Text style={styles.emptyText}>Host profile not found.</Text>
+          <Text style={styles.emptyText}>Owner profile not found.</Text>
         </View>
       </ScreenWrapper>
     );
@@ -53,7 +53,7 @@ export default function AdminHostProfileDetailScreen() {
   return (
     <ScreenWrapper padded={false}>
       <DemoBanner
-        roleLabel="ADMIN • HOST AUDIT (READ-ONLY)"
+        roleLabel="ADMIN • OWNER AUDIT (READ-ONLY)"
         note="KYC, Route payout & escrow breakdown — no mutations"
         onSwitchRole={() => {
           logout();
@@ -94,8 +94,8 @@ export default function AdminHostProfileDetailScreen() {
         </Card>
 
         <Card style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>Host Identity & Contact (Admin Audit)</Text>
-          <Row label="Host ID" value={host.hostId} />
+          <Text style={styles.sectionTitle}>Owner Identity & Contact (Admin Audit)</Text>
+          <Row label="Owner ID" value={host.hostId} />
           <Row label="Email" value={host.contactEmail} />
           <Row label="Phone" value={host.contactPhone} />
           <Row label="Primary Address" value={host.address} />
@@ -119,13 +119,13 @@ export default function AdminHostProfileDetailScreen() {
           <Row label="Gross Captured" value={formatInrFromPaise(host.grossCapturedPaise)} />
           <Row label="Commission Retained" value={formatInrFromPaise(host.commissionPaise)} />
           <Row label="Held in Admin Escrow (8h)" value={formatInrFromPaise(host.heldEscrowGrossPaise)} />
-          <Row label="Settled Net to Host" value={formatInrFromPaise(host.settledNetPaise)} />
+          <Row label="Settled Net to Owner" value={formatInrFromPaise(host.settledNetPaise)} />
         </Card>
 
         <Card style={styles.sectionCard}>
           <Text style={styles.sectionTitle}>Properties & Units ({host.listings.length})</Text>
           {host.listings.length === 0 ? (
-            <Text style={styles.emptyText}>No apartments listed by this host yet.</Text>
+            <Text style={styles.emptyText}>No apartments listed by this owner yet.</Text>
           ) : (
             host.listings.map((apt, idx) => (
               <View key={apt.id} style={idx > 0 ? styles.listingBorder : styles.listingRow}>
@@ -145,9 +145,9 @@ export default function AdminHostProfileDetailScreen() {
         </Card>
 
         <Card style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>Host Transactions ({host.payments.length})</Text>
+          <Text style={styles.sectionTitle}>Owner Transactions ({host.payments.length})</Text>
           {host.payments.length === 0 ? (
-            <Text style={styles.emptyText}>No payment transactions recorded for this host.</Text>
+            <Text style={styles.emptyText}>No payment transactions recorded for this owner.</Text>
           ) : (
             host.payments.map((tx) => {
               const pMeta = getPaymentStatusMeta(tx.status);
@@ -178,7 +178,7 @@ export default function AdminHostProfileDetailScreen() {
           )}
           <Divider />
           <Text style={styles.readOnlyNote}>
-            Option 1 Read-Only Admin Scope: Host verification edits, commission overrides, and manual payout triggers are disabled.
+            Option 1 Read-Only Admin Scope: Owner verification edits, commission overrides, and manual payout triggers are disabled.
           </Text>
         </Card>
       </View>
@@ -212,7 +212,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { fontSize: 20, fontWeight: '800', color: BrandColors.deepNavy },
+  avatarText: { fontSize: 20, fontWeight: '800', color: BrandColors.white },
   heroName: { ...Typography.h1, color: BrandColors.white, marginTop: 4 },
   heroBiz: { ...Typography.caption, color: BrandColors.warmGold, fontWeight: '700' },
   heroMeta: { ...Typography.caption, color: '#CBD5E1', marginTop: 2 },

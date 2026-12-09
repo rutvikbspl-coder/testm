@@ -165,7 +165,7 @@ export default function GuestMyReviewsScreen() {
                         router.push({ pathname: '/(guest)/listing/[id]', params: { id: rev.apartmentId } })
                       }
                     >
-                      <Text style={styles.title}>{apt?.title || 'Roamverly Apartment'} →</Text>
+                      <Text style={styles.title}>{apt?.title || 'Bistro & Bed Stay'} →</Text>
                     </TouchableOpacity>
                     <Text style={styles.stars}>{'★'.repeat(rev.rating)}</Text>
                   </View>
@@ -191,7 +191,7 @@ export default function GuestMyReviewsScreen() {
                   ) : null}
                   {rev.hostReply ? (
                     <View style={styles.replyBox}>
-                      <Text style={styles.replyLabel}>Host Reply</Text>
+                      <Text style={styles.replyLabel}>Owner Reply</Text>
                       <Text style={styles.replyText}>{rev.hostReply}</Text>
                     </View>
                   ) : null}

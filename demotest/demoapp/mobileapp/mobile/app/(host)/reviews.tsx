@@ -59,7 +59,7 @@ export default function HostReviewsScreen() {
 
   return (
     <ScreenWrapper padded={false} keyboardAvoid>
-      <DemoBanner roleLabel="HOST REVIEWS" note="View category ratings, add/edit replies & flag" />
+      <DemoBanner roleLabel="OWNER REVIEWS" note="View category ratings, add/edit replies & flag" />
       <AppHeader
         title="Guest Reviews & Replies"
         subtitle={`${hostReviews.length} review(s) • ${avgRating}★ average`}
@@ -73,7 +73,7 @@ export default function HostReviewsScreen() {
 
         <ReviewCategorySummary
           reviews={visibleReviews}
-          title="Host Quality & Category Breakdown"
+          title="Owner Quality & Category Breakdown"
         />
 
         <View style={styles.filterRow}>
@@ -116,7 +116,7 @@ export default function HostReviewsScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.author}>{rev.guestName}</Text>
                     <Text style={styles.date}>
-                      {myAptMap.get(rev.apartmentId) || 'Roamverly Stay'}
+                      {myAptMap.get(rev.apartmentId) || 'Bistro & Bed Stay'}
                       {rev.unitCode ? ` • ${rev.unitCode}` : ''} • {rev.createdAt}
                       {rev.updatedAt ? ` (Edited ${rev.updatedAt})` : ''}
                     </Text>
@@ -178,7 +178,7 @@ export default function HostReviewsScreen() {
                 {showReplyForm ? (
                   <View style={{ marginTop: 8 }}>
                     <InputField
-                      label={isEditingReply ? 'Edit Public Reply' : 'Public Host Reply'}
+                      label={isEditingReply ? 'Edit Public Reply' : 'Public Owner Reply'}
                       placeholder="Thank the guest or share helpful stay updates..."
                       value={replyDrafts[rev.id] ?? ''}
                       onChangeText={(txt) => {
@@ -216,7 +216,7 @@ export default function HostReviewsScreen() {
                           }
                           replyToReview(rev.id, txt);
                           setEditingReplyId(null);
-                          setNotice(`Saved host reply for ${rev.guestName}'s review.`);
+                          setNotice(`Saved owner reply for ${rev.guestName}'s review.`);
                         }}
                         style={{ flex: 1 }}
                       />

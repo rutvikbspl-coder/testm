@@ -25,12 +25,14 @@ export default function WelcomeScreen() {
     loginAsDemoRole,
     appMode,
     setAppMode,
+    liveApiConnected,
     resetDemoData,
     replayOnboarding,
     apartments,
     bookings,
   } = useAppState();
   const [resetNotice, setResetNotice] = useState(false);
+  const [showDemoRoles, setShowDemoRoles] = useState(false);
 
   const handleDemo = (role: 'guest' | 'host' | 'admin') => {
     setAppMode('demo');
@@ -43,7 +45,7 @@ export default function WelcomeScreen() {
   return (
     <View style={styles.root}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <ListingImage uri={WELCOME_BG_IMAGE} style={{ width, height }} label="Roamverly" />
+        <ListingImage uri={WELCOME_BG_IMAGE} style={{ width, height }} label="Bistro & Bed" />
         <View style={styles.bgOverlay} />
       </View>
 
@@ -72,23 +74,23 @@ export default function WelcomeScreen() {
 
           <View style={styles.heroBottomRow}>
             <Text style={styles.heroStats}>
-              {apartments.length} Stays • {bookings.length} Bookings • Escrow +8h
+              {apartments.length} Live Stays • {appMode === 'live' ? (liveApiConnected ? 'MongoDB API Connected' : 'Live API') : `${bookings.length} Demo Bookings`}
             </Text>
             <View style={styles.modeSwitchRow}>
+              <TouchableOpacity
+                onPress={() => setAppMode('live')}
+                style={[styles.modeChip, appMode === 'live' && styles.modeChipActive]}
+              >
+                <Text style={[styles.modeChipText, appMode === 'live' && styles.modeChipTextActive]}>
+                  Live DB
+                </Text>
+              </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => setAppMode('demo')}
                 style={[styles.modeChip, appMode === 'demo' && styles.modeChipActive]}
               >
                 <Text style={[styles.modeChipText, appMode === 'demo' && styles.modeChipTextActive]}>
                   Demo
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => setAppMode('live')}
-                style={[styles.modeChip, appMode === 'live' && styles.modeChipActive]}
-              >
-                <Text style={[styles.modeChipText, appMode === 'live' && styles.modeChipTextActive]}>
-                  Live
                 </Text>
               </TouchableOpacity>
             </View>
@@ -103,11 +105,11 @@ export default function WelcomeScreen() {
           />
         ) : null}
 
-        {/* Primary Auth Card: Sign In & Sign Up */}
+        {/* Primary Auth Card: Sign In & Register First */}
         <Card style={styles.authCard}>
-          <Text style={styles.authHeading}>Sign in or register</Text>
+          <Text style={styles.authHeading}>Sign in or create account</Text>
           <Text style={styles.authSub}>
-            Guest & Host onboarding with Aadhaar, PAN & bank KYC (Demo OTP: 123456).
+            Sign in with your account or register first to save stays, book properties, message owners &amp; access check-in guides.
           </Text>
           <View style={styles.authBtnRow}>
             <TouchableOpacity
@@ -124,74 +126,92 @@ export default function WelcomeScreen() {
               onPress={() => router.push({ pathname: '/(auth)/login', params: { tab: 'signup' } })}
               style={styles.signUpBtn}
             >
-              <Ionicons name="person-add-outline" size={17} color={BrandColors.deepNavy} />
-              <Text style={styles.signUpText}>Sign Up</Text>
+              <Ionicons name="person-add-outline" size={17} color={BrandColors.white} />
+              <Text style={styles.signUpText}>Register</Text>
             </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => router.replace('/(guest)/explore')}
+            style={styles.exploreGuestBtn}
+          >
+            <Ionicons name="compass-outline" size={17} color={BrandColors.deepNavy} />
+            <Text style={styles.exploreGuestText}>
+              Explore Live Stays First (Account required to book or message)
+            </Text>
+          </TouchableOpacity>
         </Card>
 
-        {/* Compact Role-Specific Demo Launchers */}
+        {/* Secondary Collapsible Offline Demo Launchers */}
         <View style={styles.demoSection}>
-          <View style={styles.demoHeader}>
-            <Text style={styles.demoTitle}>Quick Demo Roles</Text>
+          <TouchableOpacity
+            onPress={() => setShowDemoRoles((v) => !v)}
+            style={styles.demoHeader}
+          >
+            <Text style={styles.demoTitle}>Quick Demo Roles (Offline Preview)</Text>
             <View style={styles.demoBadge}>
-              <Text style={styles.demoBadgeText}>1-TAP LAUNCH</Text>
+              <Text style={styles.demoBadgeText}>{showDemoRoles ? 'HIDE' : 'SHOW'}</Text>
             </View>
-          </View>
+          </TouchableOpacity>
 
-          <Card onPress={() => handleDemo('guest')} style={styles.roleCard}>
-            <View style={styles.roleRow}>
-              <View style={[styles.roleIcon, { backgroundColor: BrandColors.deepNavy }]}>
-                <Ionicons name="compass-outline" size={19} color={BrandColors.warmGold} />
-              </View>
-              <View style={styles.roleBody}>
-                <View style={styles.roleTopLine}>
-                  <Text style={styles.roleName}>Guest • Aarav Kulkarni</Text>
-                  <Badge label="GUEST" bg={BrandColors.warmGoldSoft} fg={BrandColors.warmGoldDark} />
+          {showDemoRoles ? (
+            <>
+              <Card onPress={() => handleDemo('guest')} style={styles.roleCard}>
+                <View style={styles.roleRow}>
+                  <View style={[styles.roleIcon, { backgroundColor: BrandColors.deepNavy }]}>
+                    <Ionicons name="compass-outline" size={19} color={BrandColors.warmGold} />
+                  </View>
+                  <View style={styles.roleBody}>
+                    <View style={styles.roleTopLine}>
+                      <Text style={styles.roleName}>Guest • Aarav Kulkarni</Text>
+                      <Badge label="GUEST" bg={BrandColors.warmGoldSoft} fg={BrandColors.warmGoldDark} />
+                    </View>
+                    <Text style={styles.roleDesc} numberOfLines={1}>
+                      Pro Guest 10% Off, Google Map nearest search &amp; checkout
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
                 </View>
-                <Text style={styles.roleDesc} numberOfLines={1}>
-                  Calendar search, ROAM500, Escrow checkout & check-in guide
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
-            </View>
-          </Card>
+              </Card>
 
-          <Card onPress={() => handleDemo('host')} style={styles.roleCard}>
-            <View style={styles.roleRow}>
-              <View style={[styles.roleIcon, { backgroundColor: BrandColors.warmGoldSoft }]}>
-                <Ionicons name="key-outline" size={19} color={BrandColors.deepNavy} />
-              </View>
-              <View style={styles.roleBody}>
-                <View style={styles.roleTopLine}>
-                  <Text style={styles.roleName}>Host • Meera Nair</Text>
-                  <Badge label="HOST" bg={SemanticColors.infoSoft} fg={SemanticColors.info} />
+              <Card onPress={() => handleDemo('host')} style={styles.roleCard}>
+                <View style={styles.roleRow}>
+                  <View style={[styles.roleIcon, { backgroundColor: BrandColors.warmGoldSoft }]}>
+                    <Ionicons name="key-outline" size={19} color={BrandColors.deepNavy} />
+                  </View>
+                  <View style={styles.roleBody}>
+                    <View style={styles.roleTopLine}>
+                      <Text style={styles.roleName}>Owner • Meera Nair</Text>
+                      <Badge label="OWNER" bg={SemanticColors.infoSoft} fg={SemanticColors.info} />
+                    </View>
+                    <Text style={styles.roleDesc} numberOfLines={1}>
+                      Custom listings, dynamic rates, reach-out &amp; +8h Escrow payouts
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
                 </View>
-                <Text style={styles.roleDesc} numberOfLines={1}>
-                  Custom listings, dynamic rates, reach-out & +8h Escrow payouts
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
-            </View>
-          </Card>
+              </Card>
 
-          <Card onPress={() => handleDemo('admin')} style={styles.roleCard}>
-            <View style={styles.roleRow}>
-              <View style={[styles.roleIcon, { backgroundColor: '#E7ECF3' }]}>
-                <Ionicons name="lock-closed-outline" size={19} color={BrandColors.deepNavy} />
-              </View>
-              <View style={styles.roleBody}>
-                <View style={styles.roleTopLine}>
-                  <Text style={styles.roleName}>Admin • Finance Viewer</Text>
-                  <Badge label="READ-ONLY" bg={SemanticColors.surfaceMuted} fg={BrandColors.deepNavy} />
+              <Card onPress={() => handleDemo('admin')} style={styles.roleCard}>
+                <View style={styles.roleRow}>
+                  <View style={[styles.roleIcon, { backgroundColor: '#E7ECF3' }]}>
+                    <Ionicons name="lock-closed-outline" size={19} color={BrandColors.deepNavy} />
+                  </View>
+                  <View style={styles.roleBody}>
+                    <View style={styles.roleTopLine}>
+                      <Text style={styles.roleName}>Admin • Finance Viewer</Text>
+                      <Badge label="READ-ONLY" bg={SemanticColors.surfaceMuted} fg={BrandColors.deepNavy} />
+                    </View>
+                    <Text style={styles.roleDesc} numberOfLines={1}>
+                      Admin Escrow balance, commission &amp; 8h settlement audit
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
                 </View>
-                <Text style={styles.roleDesc} numberOfLines={1}>
-                  Admin Escrow balance, commission & 8h settlement audit
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
-            </View>
-          </Card>
+              </Card>
+            </>
+          ) : null}
         </View>
 
         {/* Bottom Utility Bar */}
@@ -221,7 +241,7 @@ const styles = StyleSheet.create({
   },
   bgOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    backgroundColor: 'rgba(11, 13, 17, 0.74)',
   },
   safe: {
     flex: 1,
@@ -235,12 +255,12 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   heroCard: {
-    backgroundColor: 'rgba(20, 33, 61, 0.88)',
+    backgroundColor: 'rgba(11, 13, 17, 0.92)',
     borderRadius: Radii.lg,
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: 'rgba(233, 30, 90, 0.35)',
     gap: 10,
   },
   heroTopRow: {
@@ -290,7 +310,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   modeChipTextActive: {
-    color: BrandColors.deepNavy,
+    color: BrandColors.white,
   },
   authCard: {
     paddingHorizontal: Spacing.lg,
@@ -337,7 +357,26 @@ const styles = StyleSheet.create({
   },
   signUpText: {
     ...Typography.bodySemi,
+    color: BrandColors.white,
+  },
+  exploreGuestBtn: {
+    marginTop: 4,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: SemanticColors.borderStrong,
+    backgroundColor: BrandColors.ivory,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  exploreGuestText: {
+    fontSize: 12,
+    fontWeight: '700',
     color: BrandColors.deepNavy,
+    flexShrink: 1,
   },
   demoSection: {
     gap: 8,

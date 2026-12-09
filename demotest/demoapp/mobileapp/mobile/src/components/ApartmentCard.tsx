@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { ApartmentListing } from '../types/models';
 import { BrandColors, Radii, SemanticColors, Shadows, Spacing, Typography } from '../theme/tokens';
 import { formatInrFromPaise } from '../utils/format';
+import { formatDistanceKm } from '../utils/location';
+import { isProOwnerRating, isTravelersChoiceApartment, PRO_GUEST_DISCOUNT_PCT } from '../utils/loyalty';
 import { ListingImage } from './ListingImage';
 
 export function ApartmentCard({
@@ -11,12 +13,22 @@ export function ApartmentCard({
   isSaved,
   onToggleSave,
   onPress,
+  isProGuest = false,
+  distanceKm,
 }: {
   apartment: ApartmentListing;
   isSaved: boolean;
   onToggleSave: () => void;
   onPress: () => void;
+  isProGuest?: boolean;
+  distanceKm?: number;
 }) {
+  const travelersChoice = isTravelersChoiceApartment(apartment);
+  const proOwner = isProOwnerRating(apartment.hostRating);
+  const effectivePricePaise = isProGuest
+    ? Math.round(apartment.nightlyRatePaise * (1 - PRO_GUEST_DISCOUNT_PCT / 100))
+    : apartment.nightlyRatePaise;
+
   return (
     <TouchableOpacity activeOpacity={0.9} onPress={onPress} style={styles.card}>
       <View style={styles.imageWrap}>
@@ -33,11 +45,29 @@ export function ApartmentCard({
             color={isSaved ? '#E03E52' : BrandColors.deepNavy}
           />
         </TouchableOpacity>
-        {apartment.offerBadge ? (
+        {travelersChoice ? (
+          <View style={styles.choicePill}>
+            <Ionicons name="ribbon" size={12} color={BrandColors.white} />
+            <Text style={styles.choiceText}>Traveler&apos;s Choice</Text>
+          </View>
+        ) : apartment.offerBadge ? (
           <View style={styles.offerPill}>
             <Text style={styles.offerText}>{apartment.offerBadge}</Text>
           </View>
         ) : null}
+
+        {isProGuest ? (
+          <View style={styles.proGuestPill}>
+            <Ionicons name="sparkles" size={11} color={BrandColors.white} />
+            <Text style={styles.proGuestText}>PRO GUEST • {PRO_GUEST_DISCOUNT_PCT}% OFF</Text>
+          </View>
+        ) : typeof distanceKm === 'number' ? (
+          <View style={styles.distancePill}>
+            <Ionicons name="navigate" size={11} color={BrandColors.warmGold} />
+            <Text style={styles.distanceText}>{formatDistanceKm(distanceKm)}</Text>
+          </View>
+        ) : null}
+
         <View style={styles.modePill}>
           <Ionicons
             name={apartment.instantBook ? 'flash' : 'time-outline'}
@@ -52,7 +82,9 @@ export function ApartmentCard({
 
       <View style={styles.body}>
         <View style={styles.topRow}>
-          <Text style={styles.category}>{apartment.category} • {apartment.city}</Text>
+          <Text style={styles.category} numberOfLines={1}>
+            {apartment.category} • {apartment.city}
+          </Text>
           <View style={styles.ratingRow}>
             <Ionicons name="star" size={14} color={BrandColors.warmGold} />
             <Text style={styles.ratingText}>
@@ -67,13 +99,33 @@ export function ApartmentCard({
         <Text style={styles.sub} numberOfLines={1}>
           {apartment.neighborhood} • {apartment.bedrooms} bed • Up to {apartment.maxGuests} guests
         </Text>
+        {apartment.address ? (
+          <Text style={styles.addressLine} numberOfLines={1}>
+            <Ionicons name="location-outline" size={11} color={SemanticColors.textMuted} />{' '}
+            {apartment.address}
+          </Text>
+        ) : null}
 
         <View style={styles.priceRow}>
           <View style={styles.priceWrap}>
-            <Text style={styles.price}>{formatInrFromPaise(apartment.nightlyRatePaise)}</Text>
+            {isProGuest ? (
+              <Text style={styles.strikePrice}>
+                {formatInrFromPaise(apartment.nightlyRatePaise)}{' '}
+              </Text>
+            ) : null}
+            <Text style={styles.price}>{formatInrFromPaise(effectivePricePaise)}</Text>
             <Text style={styles.perNight}> / night</Text>
           </View>
-          <Text style={styles.hostTag}>Host: {apartment.hostName}</Text>
+          <View style={styles.ownerRow}>
+            {proOwner ? (
+              <View style={styles.proOwnerChip}>
+                <Text style={styles.proOwnerText}>Pro Owner</Text>
+              </View>
+            ) : null}
+            <Text style={styles.hostTag} numberOfLines={1}>
+              Owner: {apartment.hostName}
+            </Text>
+          </View>
         </View>
       </View>
     </TouchableOpacity>
@@ -110,6 +162,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  choicePill: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: BrandColors.warmGold,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  choiceText: {
+    color: BrandColors.white,
+    fontSize: 11,
+    fontWeight: '800',
+  },
   offerPill: {
     position: 'absolute',
     top: 12,
@@ -123,6 +192,40 @@ const styles = StyleSheet.create({
     color: BrandColors.warmGold,
     fontSize: 11,
     fontWeight: '700',
+  },
+  proGuestPill: {
+    position: 'absolute',
+    bottom: 10,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: SemanticColors.success,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+  },
+  proGuestText: {
+    color: BrandColors.white,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  distancePill: {
+    position: 'absolute',
+    bottom: 10,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(20, 33, 61, 0.9)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+  },
+  distanceText: {
+    color: BrandColors.white,
+    fontSize: 10,
+    fontWeight: '800',
   },
   modePill: {
     position: 'absolute',
@@ -149,11 +252,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 4,
+    gap: 8,
   },
   category: {
     ...Typography.caption,
     color: BrandColors.warmGoldDark,
     fontWeight: '700',
+    flexShrink: 1,
   },
   ratingRow: {
     flexDirection: 'row',
@@ -174,10 +279,18 @@ const styles = StyleSheet.create({
     color: SemanticColors.textSecondary,
     marginTop: 2,
   },
+  addressLine: {
+    ...Typography.caption,
+    color: SemanticColors.textMuted,
+    marginTop: 2,
+  },
   priceRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    flexWrap: 'wrap',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    rowGap: 6,
+    columnGap: 10,
     marginTop: 10,
     paddingTop: 10,
     borderTopWidth: 1,
@@ -187,6 +300,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
   },
+  strikePrice: {
+    ...Typography.caption,
+    color: SemanticColors.textMuted,
+    textDecorationLine: 'line-through',
+    marginRight: 2,
+  },
   price: {
     ...Typography.h2,
     color: BrandColors.deepNavy,
@@ -195,9 +314,29 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: SemanticColors.textSecondary,
   },
+  ownerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  proOwnerChip: {
+    backgroundColor: BrandColors.warmGoldSoft,
+    borderWidth: 1,
+    borderColor: BrandColors.warmGold,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  proOwnerText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: BrandColors.warmGoldDark,
+  },
   hostTag: {
     ...Typography.caption,
     color: SemanticColors.textMuted,
+    flexShrink: 1,
   },
 });
 

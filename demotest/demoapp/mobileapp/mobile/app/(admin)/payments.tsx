@@ -86,7 +86,7 @@ export default function AdminPaymentsOverviewScreen() {
     <ScreenWrapper padded={false} keyboardAvoid>
       <DemoBanner
         roleLabel="ADMIN • READ-ONLY ESCROW VIEWER"
-        note="Guest Paid → Admin Escrow Hold → Checkout + 8h → Host Net"
+        note="Guest Paid → Admin Escrow Hold → Checkout + 8h → Owner Net"
         onSwitchRole={() => {
           logout();
           router.replace('/(auth)/welcome');
@@ -94,7 +94,7 @@ export default function AdminPaymentsOverviewScreen() {
       />
       <AppHeader
         title="Admin Escrow & Payments"
-        subtitle="Read-Only • Direct Admin Hold & 8h Host Settlement"
+        subtitle="Read-Only • Direct Admin Hold & 8h Owner Settlement"
         rightAction={
           <TouchableOpacity
             onPress={() => {
@@ -126,7 +126,7 @@ export default function AdminPaymentsOverviewScreen() {
             onPress={() => router.replace('/(admin)/hosts')}
             style={styles.modePill}
           >
-            <Text style={styles.modePillText}>Host Profiles</Text>
+            <Text style={styles.modePillText}>Owner Profiles</Text>
           </TouchableOpacity>
         </View>
 
@@ -134,7 +134,7 @@ export default function AdminPaymentsOverviewScreen() {
           <View style={styles.lockRow}>
             <Ionicons name="shield-checkmark" size={18} color={BrandColors.warmGold} />
             <Text style={styles.lockText}>
-              Escrow Model (Read-Only): Guest payments land directly in the Admin Account, stay held until 8h after verified check-out, then net payout (Gross − Commission Fee) credits to the Host Account.
+              Escrow Model (Read-Only): Guest payments land directly in the Admin Account, stay held until 8h after verified check-out, then net payout (Gross − Commission Fee) credits to the Owner Account.
             </Text>
           </View>
         </Card>
@@ -169,7 +169,7 @@ export default function AdminPaymentsOverviewScreen() {
             }}
             style={styles.kpiCard}
           >
-            <Text style={styles.kpiLabel}>Released to Host (+8h)</Text>
+            <Text style={styles.kpiLabel}>Released to Owner (+8h)</Text>
             <Text style={[styles.kpiVal, { color: SemanticColors.success }]}>
               {formatInrFromPaise(metrics.hostSettledNet)}
             </Text>
@@ -189,7 +189,7 @@ export default function AdminPaymentsOverviewScreen() {
         </View>
 
         <InputField
-          placeholder="Filter by booking ref, guest, host, or Razorpay ID..."
+          placeholder="Filter by booking ref, guest, owner, or Razorpay ID..."
           value={query}
           onChangeText={setQuery}
         />
@@ -216,7 +216,7 @@ export default function AdminPaymentsOverviewScreen() {
             [
               ['all', 'All Settlements'],
               ['held', 'Held in Admin (8h)'],
-              ['settled', 'Credited to Host'],
+              ['settled', 'Credited to Owner'],
             ] as [SettlementFilter, string][]
           ).map(([key, label]) => {
             const active = settlementFilter === key;
@@ -265,11 +265,11 @@ export default function AdminPaymentsOverviewScreen() {
                   </View>
                 </View>
                 <Text style={styles.parties}>
-                  Guest: {tx.guestName} → Admin Escrow → Host: {tx.hostName}
+                  Guest: {tx.guestName} → Admin Escrow → Owner: {tx.hostName}
                 </Text>
                 <Text style={styles.commLine}>
                   Admin Fee: {formatInrFromPaise(tx.commissionPaise)} •{' '}
-                  {isSettled ? 'Host Received (After 8h): ' : 'Host Pending (After 8h): '}
+                  {isSettled ? 'Owner Received (After 8h): ' : 'Owner Pending (After 8h): '}
                   {formatInrFromPaise(tx.hostPayablePaise)}
                 </Text>
                 <View style={styles.bottomRow}>

@@ -71,8 +71,8 @@ export default function GuestPaymentHistoryScreen() {
                       <Text style={styles.label}>Escrow Status</Text>
                       <Text style={styles.val}>
                         {tx.settlementStatus === 'settled'
-                          ? 'Released to Host (+8h post check-out)'
-                          : 'Held in Roamverly Admin Account'}
+                          ? 'Released to Owner (+8h post check-out)'
+                          : 'Held in Bistro & Bed Admin Account'}
                       </Text>
                     </View>
                     {tx.refundAmountPaise > 0 ? (

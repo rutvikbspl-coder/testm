@@ -23,7 +23,7 @@ const emailSchema = z.string().email('Enter a valid email address');
 type IdDocType = 'Aadhaar' | 'Passport' | 'Driving License';
 
 export default function AuthLoginAndSignupScreen() {
-  const { tab } = useLocalSearchParams<{ tab?: string }>();
+  const { tab, redirect } = useLocalSearchParams<{ tab?: string; redirect?: string }>();
   const {
     appMode,
     setAppMode,
@@ -104,6 +104,19 @@ export default function AuthLoginAndSignupScreen() {
       setLoading(true);
       try {
         const res = await requestOtpLive(email.trim());
+        if (!res.accountExists) {
+          setSignupEmail(email.trim());
+          setAuthTab('signup');
+          setError(
+            `No account found for ${email.trim()}. Please create your account first.`
+          );
+          showToast(
+            'Register First',
+            'No existing account for this email — switched to Create Account.',
+            'warning'
+          );
+          return;
+        }
         setStep('otp');
         setSecondsLeft(45);
         setOtp(res.devOtpHint || '123456');
@@ -113,7 +126,7 @@ export default function AuthLoginAndSignupScreen() {
           'info'
         );
       } catch {
-        setError('Could not reach Roamverly API. Switch to Demo Mode or start backend.');
+        setError('Could not reach Bistro & Bed API. Switch to Demo Mode or start backend.');
       } finally {
         setLoading(false);
       }
@@ -140,7 +153,8 @@ export default function AuthLoginAndSignupScreen() {
       setLoading(true);
       try {
         const nextRole = await verifyOtpLive(email.trim(), otp.trim());
-        if (nextRole === 'host') router.replace('/(host)/dashboard');
+        if (redirect && redirect.startsWith('/')) router.replace(redirect as never);
+        else if (nextRole === 'host') router.replace('/(host)/dashboard');
         else if (nextRole === 'admin') router.replace('/(admin)/payments');
         else router.replace('/(guest)/explore');
       } catch {
@@ -249,7 +263,7 @@ export default function AuthLoginAndSignupScreen() {
 
     if (signupRole === 'host') {
       if (!businessName.trim() || !propertyAddress.trim()) {
-        setError('Host Residence Name and Property Address are required.');
+        setError('Owner Residence Name and Property Address are required.');
         return;
       }
       if (!/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(panNumber.trim().toUpperCase())) {
@@ -298,12 +312,14 @@ export default function AuthLoginAndSignupScreen() {
             businessName: businessName.trim(),
             address: propertyAddress.trim(),
             contactPhone: phone.trim(),
-            bio: `${businessName.trim()} — verified Roamverly Host.`,
+            bio: `${businessName.trim()} — verified Bistro & Bed Owner.`,
             routeAccountId: `acc_route_live_${accountNumber.trim().slice(-4) || '1044'}`,
             payoutBankLabel: `${bankName.trim()} •••• ${accountNumber.trim().slice(-4)} (IFSC ${ifscCode.trim().toUpperCase()})`,
           });
           await syncLiveData('host');
           router.replace('/(host)/dashboard');
+        } else if (redirect && redirect.startsWith('/')) {
+          router.replace(redirect as never);
         } else {
           router.replace('/(guest)/explore');
         }
@@ -355,8 +371,8 @@ export default function AuthLoginAndSignupScreen() {
         onSwitchRole={() => setAppMode(appMode === 'live' ? 'demo' : 'live')}
       />
       <AppHeader
-        title="Roamverly Account"
-        subtitle="Sign in or create a KYC-verified Guest / Host account"
+        title="Bistro & Bed Account"
+        subtitle="Sign in or create a KYC-verified Guest / Owner account"
         onBack={() => (authTab === 'signin' && step === 'otp' ? setStep('email') : router.back())}
         rightAction={
           <TouchableOpacity
@@ -418,7 +434,7 @@ export default function AuthLoginAndSignupScreen() {
               style={[styles.subPill, signInMethod === 'otp' && styles.subPillActive]}
             >
               <Text style={[styles.subPillText, signInMethod === 'otp' && styles.subPillTextActive]}>
-                Guest / Host (Email OTP)
+                Guest / Owner (Email OTP)
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -467,7 +483,7 @@ export default function AuthLoginAndSignupScreen() {
                           onPress={() => setEmail('host.demo@roamverly.example')}
                           style={styles.quickDbPill}
                         >
-                          <Text style={styles.quickDbText}>DB Host</Text>
+                          <Text style={styles.quickDbText}>DB Owner</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -572,7 +588,7 @@ export default function AuthLoginAndSignupScreen() {
               />
               <Text style={[styles.title, { marginTop: 10 }]}>Admin Escrow Viewer</Text>
               <Text style={styles.sub}>
-                Monitor captured collections, Admin Escrow holds, commission & 8h Host settlements.
+                Monitor captured collections, Admin Escrow holds, commission & 8h Owner settlements.
               </Text>
               <InputField
                 label="Admin Email"
@@ -640,7 +656,7 @@ export default function AuthLoginAndSignupScreen() {
                     signupRole === 'host' && styles.roleOptionTextActive,
                   ]}
                 >
-                  Host (List & Earn)
+                  Owner (List & Earn)
                 </Text>
               </TouchableOpacity>
             </View>
@@ -704,7 +720,7 @@ export default function AuthLoginAndSignupScreen() {
               3. Identity Verification (KYC Documents Required)
             </Text>
             <Text style={styles.helper}>
-              Required for Guest check-in safety & Host compliance:
+              Required for Guest check-in safety & Owner compliance:
             </Text>
             <View style={styles.subTabs}>
               {(['Aadhaar', 'Passport', 'Driving License'] as IdDocType[]).map((t) => (
@@ -766,7 +782,7 @@ export default function AuthLoginAndSignupScreen() {
           {signupRole === 'host' ? (
             <Card style={styles.hostKycCard}>
               <Text style={styles.sectionHeading}>
-                4. Host Property KYC & Bank Payout Setup
+                4. Owner Property KYC & Bank Payout Setup
               </Text>
               <Text style={styles.helper}>
                 Needed to verify your listing & release payouts after Checkout + 8h:
@@ -848,7 +864,7 @@ export default function AuthLoginAndSignupScreen() {
           <Button
             title={
               signupRole === 'host'
-                ? 'Verify KYC & Open Host Workspace'
+                ? 'Verify KYC & Open Owner Workspace'
                 : 'Verify KYC & Start Exploring'
             }
             variant="gold"

@@ -13,6 +13,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   BrandColors,
@@ -209,10 +210,8 @@ export function Button({
       ? BrandColors.white
       : 'transparent';
   const fg =
-    variant === 'primary' || variant === 'danger'
+    variant === 'primary' || variant === 'danger' || variant === 'gold'
       ? BrandColors.white
-      : variant === 'gold'
-      ? BrandColors.deepNavy
       : BrandColors.deepNavy;
   const borderColor =
     variant === 'outline' ? SemanticColors.borderStrong : 'transparent';
@@ -393,6 +392,69 @@ export function Stepper({
         </TouchableOpacity>
       </View>
     </View>
+  );
+}
+
+export function AccountRequiredGate({
+  title = 'Account Required',
+  message = 'Register a new account or sign in first to continue with this activity.',
+  redirectPath,
+}: {
+  title?: string;
+  message?: string;
+  redirectPath?: string;
+}) {
+  return (
+    <Card style={{ margin: Spacing.lg, gap: 12, padding: Spacing.xl }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View
+          style={{
+            width: 42,
+            height: 42,
+            borderRadius: 21,
+            backgroundColor: BrandColors.warmGoldSoft,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Ionicons name="person-circle-outline" size={24} color={BrandColors.warmGoldDark} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[Typography.h3, { color: BrandColors.deepNavy }]}>{title}</Text>
+          <Text style={[Typography.caption, { color: SemanticColors.textSecondary, marginTop: 2 }]}>
+            {message}
+          </Text>
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
+        <Button
+          title="Register First"
+          variant="gold"
+          size="sm"
+          icon="person-add-outline"
+          onPress={() =>
+            router.push({
+              pathname: '/(auth)/login',
+              params: { tab: 'signup', ...(redirectPath ? { redirect: redirectPath } : {}) },
+            })
+          }
+          style={{ flex: 1, minWidth: 130 }}
+        />
+        <Button
+          title="Sign In"
+          variant="outline"
+          size="sm"
+          icon="log-in-outline"
+          onPress={() =>
+            router.push({
+              pathname: '/(auth)/login',
+              params: { tab: 'signin', ...(redirectPath ? { redirect: redirectPath } : {}) },
+            })
+          }
+          style={{ flex: 1, minWidth: 110 }}
+        />
+      </View>
+    </Card>
   );
 }
 

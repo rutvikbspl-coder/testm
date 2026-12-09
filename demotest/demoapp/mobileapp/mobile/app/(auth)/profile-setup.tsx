@@ -42,7 +42,7 @@ export default function ProfileSetupScreen() {
       return;
     }
     if (alsoHost && !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(panNumber.trim().toUpperCase())) {
-      setError('Enter a valid 10-char PAN number (e.g. ABCDE1234F) for Host payouts.');
+      setError('Enter a valid 10-char PAN number (e.g. ABCDE1234F) for Owner payouts.');
       return;
     }
 
@@ -85,7 +85,7 @@ export default function ProfileSetupScreen() {
       <DemoBanner roleLabel="KYC PROFILE SETUP" note="Verify Aadhaar, PAN & Payout Bank" />
       <AppHeader
         title="Complete Profile & KYC"
-        subtitle={email || 'New Roamverly Account'}
+        subtitle={email || 'New Bistro & Bed Account'}
         onBack={() => router.back()}
       />
       <View style={styles.wrap}>
@@ -187,7 +187,7 @@ export default function ProfileSetupScreen() {
 
           <View style={styles.switchRow}>
             <View style={styles.switchText}>
-              <Text style={styles.switchTitle}>Also apply to become a Host</Text>
+              <Text style={styles.switchTitle}>Also apply to become an Owner</Text>
               <Text style={styles.switchSub}>
                 Requires PAN Card, property address & bank IFSC for 8h automated payouts.
               </Text>
@@ -202,7 +202,7 @@ export default function ProfileSetupScreen() {
           {alsoHost ? (
             <>
               <InputField
-                label="Host / Residence Name"
+                label="Owner / Residence Name"
                 value={businessName}
                 onChangeText={setBusinessName}
               />
@@ -239,7 +239,7 @@ export default function ProfileSetupScreen() {
             </>
           ) : null}
           <Button
-            title={alsoHost ? 'Verify KYC & Open Host Dashboard' : 'Verify KYC & Explore Apartments'}
+            title={alsoHost ? 'Verify KYC & Open Owner Dashboard' : 'Verify KYC & Explore Apartments'}
             variant="gold"
             onPress={handleComplete}
           />

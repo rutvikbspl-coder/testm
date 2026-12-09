@@ -204,7 +204,7 @@ export function ChatThreadView({
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
       <DemoBanner
-        roleLabel={viewerRole === 'guest' ? 'GUEST CHAT' : 'HOST CHAT'}
+        roleLabel={viewerRole === 'guest' ? 'GUEST CHAT' : 'OWNER CHAT'}
         note="Airbnb-style contact & document privacy active"
         onSwitchRole={onSwitchRole}
       />
@@ -248,7 +248,7 @@ export function ChatThreadView({
                 }
                 style={styles.miniLinkPill}
               >
-                <Text style={styles.miniLinkText}>Host Profile</Text>
+                <Text style={styles.miniLinkText}>Owner Profile</Text>
               </TouchableOpacity>
             ) : null}
             {linkedBooking ? (
@@ -282,7 +282,7 @@ export function ChatThreadView({
           <View style={styles.contactCard}>
             <View style={{ flex: 1 }}>
               <Text style={styles.contactLabel}>
-                {viewerRole === 'guest' ? 'HOST VERIFIED PHONE' : 'GUEST VERIFIED PHONE'}
+                {viewerRole === 'guest' ? 'OWNER VERIFIED PHONE' : 'GUEST VERIFIED PHONE'}
               </Text>
               <Text style={styles.contactNumber}>{counterpartyPhone}</Text>
             </View>

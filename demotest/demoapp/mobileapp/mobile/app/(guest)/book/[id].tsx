@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, Switch, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StayDateRangePicker } from '../../../src/components/StayDateRangePicker';
 import {
+  AccountRequiredGate,
   AppHeader,
   Button,
   Card,
@@ -23,6 +24,11 @@ import {
   isApartmentDateUnavailable,
   isValidIsoDateRange,
 } from '../../../src/utils/format';
+import {
+  getPropertyBookingCountForGuest,
+  PRO_GUEST_DISCOUNT_PCT,
+  PRO_GUEST_REQUIRED_BOOKINGS,
+} from '../../../src/utils/loyalty';
 
 export default function GuestBookingReviewScreen() {
   const {
@@ -41,7 +47,7 @@ export default function GuestBookingReviewScreen() {
     children?: string;
   }>();
 
-  const { apartments, createBookingLive } = useAppState();
+  const { apartments, bookings, currentUser, createBookingLive } = useAppState();
   const [submitting, setSubmitting] = useState(false);
   const apt = apartments.find((a) => a.id === id);
 
@@ -76,9 +82,26 @@ export default function GuestBookingReviewScreen() {
     return stayDates.filter((d) => isApartmentDateUnavailable(apt, d, selectedUnitId));
   }, [apt, stayDates, selectedUnitId]);
 
+  const propertyStayCount = useMemo(
+    () =>
+      apt
+        ? getPropertyBookingCountForGuest(bookings, currentUser?.id, currentUser?.email, apt.id)
+        : 0,
+    [apt, bookings, currentUser]
+  );
+  const isProGuest = propertyStayCount >= PRO_GUEST_REQUIRED_BOOKINGS;
+  const proGuestDiscountPct = isProGuest ? PRO_GUEST_DISCOUNT_PCT : 0;
+
   const quote = useMemo(() => {
     if (!apt) return null;
-    const q = calculateStayQuote(apt, checkInDate, checkOutDate, promoCode, selectedUnitId);
+    const q = calculateStayQuote(
+      apt,
+      checkInDate,
+      checkOutDate,
+      promoCode,
+      selectedUnitId,
+      proGuestDiscountPct
+    );
     const cleanPromo = promoCode.trim().toUpperCase();
     const promoValid = cleanPromo === 'ROAM500';
     return {
@@ -86,18 +109,32 @@ export default function GuestBookingReviewScreen() {
       nightlySubtotal: q.nightlySubtotalPaise,
       cleaning: q.cleaningFeePaise,
       discount: q.discountPaise,
+      proGuestDiscount: q.proGuestDiscountPaise,
       total: q.totalPaise,
       hasCustomOrWeekendRate: q.hasCustomOrWeekendRate,
       cleanPromo,
       promoValid,
     };
-  }, [apt, checkInDate, checkOutDate, promoCode, selectedUnitId]);
+  }, [apt, checkInDate, checkOutDate, promoCode, selectedUnitId, proGuestDiscountPct]);
 
   if (!apt || !quote) {
     return (
       <ScreenWrapper>
         <AppHeader title="Booking Summary" onBack={() => router.back()} />
         <Text style={{ padding: 20 }}>Listing not found.</Text>
+      </ScreenWrapper>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <ScreenWrapper padded={false}>
+        <AppHeader title="Booking Summary" onBack={() => router.back()} />
+        <AccountRequiredGate
+          title="Account Required to Book"
+          message="Please create an account or sign in before reserving a property."
+          redirectPath={`/(guest)/listing/${apt.id}`}
+        />
       </ScreenWrapper>
     );
   }
@@ -160,7 +197,7 @@ export default function GuestBookingReviewScreen() {
           title={
             apt.instantBook
               ? `Proceed to Pay ${formatInrFromPaise(quote.total)}`
-              : 'Submit Request to Host'
+              : 'Submit Request to Owner'
           }
           variant="gold"
           size="lg"
@@ -209,7 +246,7 @@ export default function GuestBookingReviewScreen() {
           </View>
           {blockedDates.length > 0 ? (
             <Text style={styles.errorText}>
-              Unavailable date(s) in host calendar: {blockedDates.join(', ')}
+              Unavailable date(s) in owner calendar: {blockedDates.join(', ')}
             </Text>
           ) : null}
           <Stepper label="Adults" value={adults} min={1} max={apt.maxGuests} onChange={setAdults} />
@@ -295,15 +332,39 @@ export default function GuestBookingReviewScreen() {
             <Text style={styles.lineLabel}>Cleaning fee</Text>
             <Text style={styles.lineVal}>{formatInrFromPaise(quote.cleaning)}</Text>
           </View>
-          {quote.discount > 0 ? (
-            <View style={styles.lineRow}>
-              <Text style={[styles.lineLabel, { color: SemanticColors.success }]}>
-                Promo / Long-stay discount
+          {isProGuest ? (
+            <View style={styles.proBenefitBanner}>
+              <Text style={styles.proBenefitTitle}>
+                Pro Guest Perk Active ({propertyStayCount} stays here)
               </Text>
-              <Text style={[styles.lineVal, { color: SemanticColors.success }]}>
-                -{formatInrFromPaise(quote.discount)}
+              <Text style={styles.proBenefitSub}>
+                Automatic {PRO_GUEST_DISCOUNT_PCT}% repeat-stay savings applied below!
               </Text>
             </View>
+          ) : null}
+          {quote.discount > 0 ? (
+            <>
+              {quote.discount - quote.proGuestDiscount > 0 ? (
+                <View style={styles.lineRow}>
+                  <Text style={[styles.lineLabel, { color: SemanticColors.success }]}>
+                    Promo / Long-stay discount
+                  </Text>
+                  <Text style={[styles.lineVal, { color: SemanticColors.success }]}>
+                    -{formatInrFromPaise(quote.discount - quote.proGuestDiscount)}
+                  </Text>
+                </View>
+              ) : null}
+              {quote.proGuestDiscount > 0 ? (
+                <View style={styles.lineRow}>
+                  <Text style={[styles.lineLabel, { color: SemanticColors.success }]}>
+                    Pro Guest Loyalty ({PRO_GUEST_DISCOUNT_PCT}% off)
+                  </Text>
+                  <Text style={[styles.lineVal, { color: SemanticColors.success }]}>
+                    -{formatInrFromPaise(quote.proGuestDiscount)}
+                  </Text>
+                </View>
+              ) : null}
+            </>
           ) : null}
           <Divider />
           <View style={styles.lineRow}>
@@ -312,8 +373,8 @@ export default function GuestBookingReviewScreen() {
           </View>
           <Text style={styles.modeHint}>
             {apt.instantBook
-              ? 'Instant Booking & Admin Escrow: Your payment is held safely in the Roamverly Admin Account and released to the host 8h after check-out.'
-              : 'Request to Book: Dates held for host approval before payment into Roamverly Admin Escrow.'}
+              ? 'Instant Booking & Admin Escrow: Your payment is held safely in the Bistro & Bed Admin Account and released to the owner 8h after check-out.'
+              : 'Request to Book: Dates held for owner approval before payment into Bistro & Bed Admin Escrow.'}
           </Text>
         </Card>
 
@@ -376,6 +437,16 @@ const styles = StyleSheet.create({
   },
   policyRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   policyText: { ...Typography.caption, color: BrandColors.charcoal, flex: 1, lineHeight: 18 },
+  proBenefitBanner: {
+    backgroundColor: BrandColors.warmGoldSoft,
+    borderWidth: 1,
+    borderColor: BrandColors.warmGold,
+    borderRadius: Radii.sm,
+    padding: 10,
+    marginVertical: 6,
+  },
+  proBenefitTitle: { fontSize: 12, fontWeight: '800', color: BrandColors.deepNavy },
+  proBenefitSub: { ...Typography.caption, color: BrandColors.warmGoldDark, marginTop: 2 },
   errorText: { ...Typography.caption, color: SemanticColors.danger, marginTop: 6 },
 });
 

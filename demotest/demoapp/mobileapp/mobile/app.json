@@ -1,13 +1,13 @@
 {
   "expo": {
-    "name": "Roamverly",
+    "name": "Bistro & Bed",
     "slug": "roamverly",
     "scheme": "roamverly",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "primaryColor": "#14213D",
+    "primaryColor": "#E91E5A",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.roamverly.app"
@@ -15,7 +15,7 @@
     "android": {
       "package": "com.roamverly.app",
       "adaptiveIcon": {
-        "backgroundColor": "#14213D",
+        "backgroundColor": "#0B0D11",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"

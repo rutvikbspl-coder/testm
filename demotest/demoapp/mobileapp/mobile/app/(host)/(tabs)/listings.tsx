@@ -39,7 +39,7 @@ export default function HostListingsScreen() {
   return (
     <ScreenWrapper padded={false}>
       <DemoBanner
-        roleLabel="HOST LISTINGS"
+        roleLabel="OWNER LISTINGS"
         onSwitchRole={() => {
           logout();
           router.replace('/(auth)/welcome');

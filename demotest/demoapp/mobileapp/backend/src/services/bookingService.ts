@@ -30,13 +30,30 @@ export function enumerateStayNights(checkInDate: string, checkOutDate: string): 
   return nights;
 }
 
+export const PRO_GUEST_REQUIRED_STAYS = 3;
+export const PRO_GUEST_DISCOUNT_PCT = 10;
+
+export async function getGuestPropertyBookingCount(
+  guestUserId: string,
+  apartmentId: string | mongoose.Types.ObjectId
+): Promise<number> {
+  return BookingModel.countDocuments({
+    guestUserId,
+    apartmentId,
+    status: {
+      $nin: ['declined', 'expired', 'cancelled_by_guest', 'cancelled_by_host', 'no_show'],
+    },
+  });
+}
+
 export function computeBookingQuote(params: {
   apartment: IApartment;
   nightsList: string[];
   promoCode?: string;
   commissionConfigPaise?: number;
+  proGuestDiscountPct?: number;
 }) {
-  const { apartment, nightsList, promoCode } = params;
+  const { apartment, nightsList, promoCode, proGuestDiscountPct = 0 } = params;
   const nights = nightsList.length;
 
   let nightlySubtotalPaise = 0;
@@ -50,12 +67,18 @@ export function computeBookingQuote(params: {
 
   const cleaningFeePaise = apartment.cleaningFeePaise;
   const cleanPromo = promoCode?.trim().toUpperCase();
-  const discountPaise =
+  const baseDiscountPaise =
     cleanPromo === 'ROAM500'
       ? Math.min(50000, nightlySubtotalPaise)
       : nights >= 7 && apartment.longStayDiscountPct > 0
       ? Math.round((nightlySubtotalPaise * apartment.longStayDiscountPct) / 100)
       : 0;
+
+  const proGuestDiscountPaise =
+    proGuestDiscountPct > 0
+      ? Math.round((nightlySubtotalPaise * proGuestDiscountPct) / 100)
+      : 0;
+  const discountPaise = baseDiscountPaise + proGuestDiscountPaise;
 
   const guestServiceFeePaise = 0;
   const grossAmountPaise = Math.max(
@@ -75,6 +98,7 @@ export function computeBookingQuote(params: {
     nightlySubtotalPaise,
     cleaningFeePaise,
     discountPaise,
+    proGuestDiscountPaise,
     guestServiceFeePaise,
     grossAmountPaise,
     commissionPaise,
@@ -134,10 +158,17 @@ export async function createBookingWithAtomicHold(params: {
     throw new AppError(404, 'UNIT_NOT_FOUND', 'Requested apartment unit is not active');
   }
 
+  const priorPropertyBookings = await getGuestPropertyBookingCount(
+    params.guestUserId,
+    apartment._id
+  );
+  const isProGuest = priorPropertyBookings >= PRO_GUEST_REQUIRED_STAYS;
+
   const quote = computeBookingQuote({
     apartment,
     nightsList,
     promoCode: params.promoCode,
+    proGuestDiscountPct: isProGuest ? PRO_GUEST_DISCOUNT_PCT : 0,
   });
 
   const holdMinutes = apartment.instantBook

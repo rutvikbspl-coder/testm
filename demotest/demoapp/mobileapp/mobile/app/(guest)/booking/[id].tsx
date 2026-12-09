@@ -174,15 +174,15 @@ export default function GuestBookingDetailScreen() {
             <View style={styles.reviewHeaderRow}>
               <Text style={styles.simTitle}>Airbnb-Style Auto Check-In & Check-Out</Text>
               <Badge
-                label={staySchedule.autoEnabled ? 'Auto Schedule' : 'Host Managed'}
+                label={staySchedule.autoEnabled ? 'Auto Schedule' : 'Owner Managed'}
                 bg={staySchedule.autoEnabled ? SemanticColors.infoSoft : BrandColors.warmGoldSoft}
                 fg={staySchedule.autoEnabled ? SemanticColors.info : BrandColors.warmGoldDark}
               />
             </View>
             <Text style={styles.simSub}>
               {staySchedule.autoEnabled
-                ? `Automatically checks in at ${apt.checkInTime} (${formatFullDate(booking.checkInDate)}) and checks out at ${apt.checkOutTime} (${formatFullDate(booking.checkOutDate)}), starting the 8h Host Escrow release timer.`
-                : `Host verifies check-in (${apt.checkInTime}) and check-out (${apt.checkOutTime}) manually for this stay.`}
+                ? `Automatically checks in at ${apt.checkInTime} (${formatFullDate(booking.checkInDate)}) and checks out at ${apt.checkOutTime} (${formatFullDate(booking.checkOutDate)}), starting the 8h Owner Escrow release timer.`
+                : `Owner verifies check-in (${apt.checkInTime}) and check-out (${apt.checkOutTime}) manually for this stay.`}
             </Text>
             {booking.checkInVerifiedAt ? (
               <Text style={styles.scheduleMeta}>
@@ -204,7 +204,7 @@ export default function GuestBookingDetailScreen() {
                 icon="log-in-outline"
                 onPress={() => {
                   verifyCheckIn(booking.id, 'guest_self');
-                  setNotice('Self check-in completed! Host has been notified.');
+                  setNotice('Self check-in completed! Owner has been notified.');
                 }}
               />
             ) : null}
@@ -266,15 +266,15 @@ export default function GuestBookingDetailScreen() {
           <Card style={styles.simBox}>
             <Text style={styles.simTitle}>Demo Request Shortcut</Text>
             <Text style={styles.simSub}>
-              Approve this booking request without switching to Host mode:
+              Approve this booking request without switching to Owner mode:
             </Text>
             <Button
-              title="Demo: Simulate Host Approval → Pay Now"
+              title="Demo: Simulate Owner Approval → Pay Now"
               variant="gold"
               size="sm"
               onPress={() => {
                 respondToBookingRequest(booking.id, 'accept');
-                setNotice('Host approval simulated! You can now complete payment.');
+                setNotice('Owner approval simulated! You can now complete payment.');
               }}
             />
           </Card>
@@ -314,7 +314,7 @@ export default function GuestBookingDetailScreen() {
                 onPress={() => handleCopy('Door Code', access.roomAccessCode)}
                 style={styles.copyBtnGold}
               >
-                <Ionicons name="copy-outline" size={14} color={BrandColors.deepNavy} />
+                <Ionicons name="copy-outline" size={14} color={BrandColors.white} />
                 <Text style={styles.copyBtnGoldText}>
                   {copiedLabel === 'Door Code' ? 'Copied!' : 'Copy PIN'}
                 </Text>
@@ -368,7 +368,7 @@ export default function GuestBookingDetailScreen() {
             </View>
             <Text style={styles.lockedGuideSub}>
               {booking.keyShareStatus === 'locked'
-                ? 'Your host is holding the room key code until arrival/check-in. Message the host if you have arrived.'
+                ? 'The owner is holding the room key code until arrival/check-in. Message the owner if you have arrived.'
                 : 'For property security, your unique door password and Wi-Fi password unlock right after booking payment is confirmed.'}
             </Text>
             <View style={styles.lockedPreviewRow}>
@@ -380,7 +380,7 @@ export default function GuestBookingDetailScreen() {
 
         <View style={styles.actionGrid}>
           <Button
-            title="Message Host"
+            title="Message Owner"
             variant="outline"
             icon="chatbubble-outline"
             onPress={() => {
@@ -645,7 +645,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: Radii.sm,
   },
-  copyBtnGoldText: { fontSize: 12, fontWeight: '800', color: BrandColors.deepNavy },
+  copyBtnGoldText: { fontSize: 12, fontWeight: '800', color: BrandColors.white },
   copyBtnOutline: {
     flexDirection: 'row',
     alignItems: 'center',

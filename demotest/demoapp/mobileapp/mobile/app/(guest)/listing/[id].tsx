@@ -10,6 +10,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ListingImage } from '../../../src/components/ListingImage';
+import { PropertyMapView } from '../../../src/components/PropertyMapView';
 import { StayDateRangePicker } from '../../../src/components/StayDateRangePicker';
 import { ReviewCategorySummary, ReviewFormCard, ReviewPhotosStrip } from '../../../src/components/ReviewWidgets';
 import {
@@ -36,6 +37,13 @@ import {
   isApartmentDateUnavailable,
   isValidIsoDateRange,
 } from '../../../src/utils/format';
+import {
+  getPropertyBookingCountForGuest,
+  isProOwnerRating,
+  isTravelersChoiceApartment,
+  PRO_GUEST_DISCOUNT_PCT,
+  PRO_GUEST_REQUIRED_BOOKINGS,
+} from '../../../src/utils/loyalty';
 
 export default function GuestListingDetailScreen() {
   const { width: screenWidth } = useWindowDimensions();
@@ -56,6 +64,7 @@ export default function GuestListingDetailScreen() {
 
   const {
     apartments,
+    bookings,
     reviews,
     currentUser,
     savedIds,
@@ -66,6 +75,8 @@ export default function GuestListingDetailScreen() {
     startConversationWithHost,
     editGuestReview,
     logout,
+    notifyOwnerOfGuestInterest,
+    requireAccountForActivity,
   } = useAppState();
 
   const apt = apartments.find((a) => a.id === id);
@@ -90,6 +101,9 @@ export default function GuestListingDetailScreen() {
     setCheckOutDate(pOut || '2026-12-12');
     setAdults(Number(pAdults) || 2);
     setChildren(Number(pChildren) || 0);
+    if (apt?.id) {
+      notifyOwnerOfGuestInterest({ type: 'view', apartmentId: apt.id });
+    }
   }, [id, pIn, pOut, pAdults, pChildren]);
 
   const datesValid = isValidIsoDateRange(checkInDate, checkOutDate);
@@ -104,6 +118,16 @@ export default function GuestListingDetailScreen() {
       apt.units[0]
     : undefined;
 
+  const propertyStayCount = useMemo(
+    () =>
+      apt
+        ? getPropertyBookingCountForGuest(bookings, currentUser?.id, currentUser?.email, apt.id)
+        : 0,
+    [apt, bookings, currentUser]
+  );
+  const isProGuest = propertyStayCount >= PRO_GUEST_REQUIRED_BOOKINGS;
+  const proGuestDiscountPct = isProGuest ? PRO_GUEST_DISCOUNT_PCT : 0;
+
   const availability = useMemo(() => {
     if (!apt) {
       return {
@@ -113,14 +137,23 @@ export default function GuestListingDetailScreen() {
         nightlySubtotalPaise: 0,
         estimatedTotalPaise: 0,
         discountPaise: 0,
+        proGuestDiscountPaise: 0,
         hasCustomOrWeekendRate: false,
       };
     }
-    const q = calculateStayQuote(apt, checkInDate, checkOutDate, undefined, chosenUnit?.id);
+    const q = calculateStayQuote(
+      apt,
+      checkInDate,
+      checkOutDate,
+      undefined,
+      chosenUnit?.id,
+      proGuestDiscountPct
+    );
     const {
       nights,
       nightlySubtotalPaise,
       discountPaise,
+      proGuestDiscountPaise,
       totalPaise: estimatedTotalPaise,
       hasCustomOrWeekendRate,
     } = q;
@@ -133,6 +166,7 @@ export default function GuestListingDetailScreen() {
         nightlySubtotalPaise,
         estimatedTotalPaise,
         discountPaise,
+        proGuestDiscountPaise,
         hasCustomOrWeekendRate,
       };
     }
@@ -144,6 +178,7 @@ export default function GuestListingDetailScreen() {
         nightlySubtotalPaise,
         estimatedTotalPaise,
         discountPaise,
+        proGuestDiscountPaise,
         hasCustomOrWeekendRate,
       };
     }
@@ -155,6 +190,7 @@ export default function GuestListingDetailScreen() {
         nightlySubtotalPaise,
         estimatedTotalPaise,
         discountPaise,
+        proGuestDiscountPaise,
         hasCustomOrWeekendRate,
       };
     }
@@ -167,6 +203,7 @@ export default function GuestListingDetailScreen() {
         nightlySubtotalPaise,
         estimatedTotalPaise,
         discountPaise,
+        proGuestDiscountPaise,
         hasCustomOrWeekendRate,
       };
     }
@@ -178,6 +215,7 @@ export default function GuestListingDetailScreen() {
         nightlySubtotalPaise,
         estimatedTotalPaise,
         discountPaise,
+        proGuestDiscountPaise,
         hasCustomOrWeekendRate,
       };
     }
@@ -190,6 +228,7 @@ export default function GuestListingDetailScreen() {
         nightlySubtotalPaise,
         estimatedTotalPaise,
         discountPaise,
+        proGuestDiscountPaise,
         hasCustomOrWeekendRate,
       };
     }
@@ -200,9 +239,10 @@ export default function GuestListingDetailScreen() {
       nightlySubtotalPaise,
       estimatedTotalPaise,
       discountPaise,
+      proGuestDiscountPaise,
       hasCustomOrWeekendRate,
     };
-  }, [apt, chosenUnit?.id, checkInDate, checkOutDate, datesValid, stayDates, adults, children]);
+  }, [apt, chosenUnit?.id, checkInDate, checkOutDate, datesValid, stayDates, adults, children, proGuestDiscountPct]);
 
   if (!apt) {
     return (
@@ -232,11 +272,17 @@ export default function GuestListingDetailScreen() {
   };
 
   const handleContactHost = () => {
+    if (!requireAccountForActivity('message the property owner', `/(guest)/listing/${apt.id}`)) {
+      return;
+    }
     const convId = startConversationWithHost(apt.id);
     router.push({ pathname: '/(guest)/chat/[id]', params: { id: convId } });
   };
 
   const handleReserve = () => {
+    if (!requireAccountForActivity('book this property', `/(guest)/listing/${apt.id}`)) {
+      return;
+    }
     router.push({
       pathname: '/(guest)/book/[id]',
       params: {
@@ -264,7 +310,7 @@ export default function GuestListingDetailScreen() {
             </Text>
             <Text style={styles.footerSub} numberOfLines={1}>
               {formatInrFromPaise(effectiveUnitNightlyPaise)}/nt •{' '}
-              {apt.instantBook ? 'Instant Booking' : 'Host Approval Required'}
+              {apt.instantBook ? 'Instant Booking' : 'Owner Approval Required'}
             </Text>
           </View>
           <Button
@@ -289,7 +335,13 @@ export default function GuestListingDetailScreen() {
         subtitle={`${apt.neighborhood}, ${apt.city}`}
         onBack={() => router.back()}
         rightAction={
-          <TouchableOpacity onPress={() => toggleSaved(apt.id)} style={styles.heartBtn}>
+          <TouchableOpacity
+            onPress={() => {
+              if (!requireAccountForActivity('save this stay', `/(guest)/listing/${apt.id}`)) return;
+              toggleSaved(apt.id);
+            }}
+            style={styles.heartBtn}
+          >
             <Ionicons
               name={isSaved ? 'heart' : 'heart-outline'}
               size={22}
@@ -356,10 +408,51 @@ export default function GuestListingDetailScreen() {
             bg={SemanticColors.surfaceMuted}
             fg={BrandColors.deepNavy}
           />
+          {isTravelersChoiceApartment(apt) ? (
+            <Badge
+              label="Traveler's Choice"
+              icon="ribbon"
+              bg={BrandColors.warmGold}
+              fg={BrandColors.white}
+            />
+          ) : null}
+          {isProOwnerRating(apt.hostRating) ? (
+            <Badge
+              label="Pro Owner"
+              icon="shield-checkmark-outline"
+              bg={BrandColors.deepNavy}
+              fg={BrandColors.warmGold}
+            />
+          ) : null}
           {apt.offerBadge ? (
             <Badge label={apt.offerBadge} bg={SemanticColors.successSoft} fg={SemanticColors.success} />
           ) : null}
         </View>
+
+        <Card style={isProGuest ? styles.proGuestCardActive : styles.proGuestCardProgress}>
+          <View style={styles.proGuestRow}>
+            <Ionicons
+              name={isProGuest ? 'sparkles' : 'ribbon-outline'}
+              size={18}
+              color={isProGuest ? BrandColors.warmGold : BrandColors.warmGoldDark}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={isProGuest ? styles.proGuestTitleDarkBg : styles.proGuestTitle}>
+                {isProGuest
+                  ? `Pro Guest Unlocked • ${PRO_GUEST_DISCOUNT_PCT}% Off Applied`
+                  : `Pro Guest Progress (${propertyStayCount}/${PRO_GUEST_REQUIRED_BOOKINGS} stays here)`}
+              </Text>
+              <Text style={isProGuest ? styles.proGuestSubDarkBg : styles.proGuestSub}>
+                {isProGuest
+                  ? `You've booked this property ${propertyStayCount} times! Automatic ${PRO_GUEST_DISCOUNT_PCT}% loyalty discount is active.`
+                  : `Book this property ${PRO_GUEST_REQUIRED_BOOKINGS} times (${Math.max(
+                      1,
+                      PRO_GUEST_REQUIRED_BOOKINGS - propertyStayCount
+                    )} more) to unlock Pro Guest ${PRO_GUEST_DISCOUNT_PCT}% off every future stay.`}
+              </Text>
+            </View>
+          </View>
+        </Card>
 
         <Text style={styles.title}>{apt.title}</Text>
         <Text style={styles.subtitle}>{apt.subtitle}</Text>
@@ -379,6 +472,9 @@ export default function GuestListingDetailScreen() {
               <TouchableOpacity
                 key={c.id}
                 onPress={() => {
+                  if (!requireAccountForActivity('save to collections', `/(guest)/listing/${apt.id}`)) {
+                    return;
+                  }
                   if (inCol) {
                     removeFromCollection(c.id, apt.id);
                     setSavedNotice(`Removed from "${c.name}"`);
@@ -576,7 +672,12 @@ export default function GuestListingDetailScreen() {
           {availability.discountPaise > 0 ? (
             <View style={styles.feeLine}>
               <Text style={[styles.feeLabel, { color: SemanticColors.success }]}>
-                Long-Stay Discount ({apt.longStayDiscountPct}%)
+                {availability.proGuestDiscountPaise > 0 &&
+                availability.discountPaise > availability.proGuestDiscountPaise
+                  ? `Long-Stay (${apt.longStayDiscountPct}%) + Pro Guest (${PRO_GUEST_DISCOUNT_PCT}%)`
+                  : availability.proGuestDiscountPaise > 0
+                  ? `Pro Guest Repeat-Stay Discount (${PRO_GUEST_DISCOUNT_PCT}%)`
+                  : `Long-Stay Discount (${apt.longStayDiscountPct}%)`}
               </Text>
               <Text style={[styles.feeVal, { color: SemanticColors.success }]}>
                 -{formatInrFromPaise(availability.discountPaise)}
@@ -584,7 +685,7 @@ export default function GuestListingDetailScreen() {
             </View>
           ) : (
             <Text style={styles.promoHint}>
-              Tip: Use promo code ROAM500 at checkout for ₹500 off, or stay 7+ nights for {apt.longStayDiscountPct}% off.
+              Tip: Use promo code ROAM500 at checkout for ₹500 off, stay 7+ nights for {apt.longStayDiscountPct}% off, or book 3+ times for Pro Guest {PRO_GUEST_DISCOUNT_PCT}% off.
             </Text>
           )}
           <Divider />
@@ -607,24 +708,15 @@ export default function GuestListingDetailScreen() {
           ))}
         </View>
 
-        <Text style={styles.sectionTitle}>Approximate Location</Text>
-        <Card style={styles.mapPreviewCard}>
-          <View style={styles.mapPreviewRow}>
-            <View style={styles.mapPinCircle}>
-              <Ionicons name="location" size={22} color={BrandColors.warmGold} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.mapNeighborhood}>
-                {apt.neighborhood}, {apt.city}
-              </Text>
-              <Text style={styles.mapHint}>
-                Exact door number, keypad code & Wi-Fi guide unlocked in My Bookings after confirmation.
-              </Text>
-            </View>
-          </View>
-        </Card>
+        <Text style={styles.sectionTitle}>Location & Google Maps</Text>
+        <PropertyMapView
+          items={[{ apartment: apt }]}
+          selectedId={apt.id}
+          onSelectApartment={() => {}}
+          compact
+        />
 
-        <Text style={styles.sectionTitle}>Your Host</Text>
+        <Text style={styles.sectionTitle}>Your Owner</Text>
         <Card
           onPress={() =>
             router.push({ pathname: '/(guest)/host/[id]', params: { id: apt.hostId } })
@@ -635,16 +727,25 @@ export default function GuestListingDetailScreen() {
             <View style={styles.hostAvatar}>
               <Text style={styles.hostAvatarText}>{apt.hostInitials}</Text>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.hostName}>{apt.hostName}</Text>
+            <View style={{ flex: 1, minWidth: 160 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <Text style={styles.hostName}>{apt.hostName}</Text>
+                {isProOwnerRating(apt.hostRating) ? (
+                  <Badge
+                    label="Pro Owner"
+                    bg={BrandColors.warmGoldSoft}
+                    fg={BrandColors.warmGoldDark}
+                  />
+                ) : null}
+              </View>
               <Text style={styles.hostMeta}>
-                ★ {apt.hostRating.toFixed(1)} Host Rating • Verified Payout Profile
+                ★ {apt.hostRating.toFixed(1)} Owner Rating • Verified Payout Profile
               </Text>
               <Text style={[styles.hostMeta, { color: BrandColors.warmGoldDark, fontWeight: '700', marginTop: 2 }]}>
-                Explore Host Profile & Listings →
+                Explore Owner Profile & Listings →
               </Text>
             </View>
-            <Button title="Contact Host" size="sm" variant="outline" onPress={handleContactHost} />
+            <Button title="Contact Owner" size="sm" variant="outline" onPress={handleContactHost} />
           </View>
         </Card>
 
@@ -898,20 +999,25 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   amenityText: { ...Typography.caption, color: BrandColors.charcoal },
-  mapPreviewCard: { backgroundColor: '#EEF2F8' },
-  mapPreviewRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  mapPinCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: BrandColors.deepNavy,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mapNeighborhood: { ...Typography.h3, color: BrandColors.deepNavy },
-  mapHint: { ...Typography.caption, color: SemanticColors.textSecondary, marginTop: 2 },
   hostCard: { padding: Spacing.md },
-  hostRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  hostRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
+  proGuestCardActive: {
+    backgroundColor: BrandColors.deepNavy,
+    borderColor: BrandColors.deepNavy,
+    marginTop: 10,
+    padding: Spacing.md,
+  },
+  proGuestCardProgress: {
+    backgroundColor: BrandColors.ivory,
+    borderColor: BrandColors.warmGold,
+    marginTop: 10,
+    padding: Spacing.md,
+  },
+  proGuestRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  proGuestTitleDarkBg: { ...Typography.bodySemi, color: BrandColors.warmGold },
+  proGuestSubDarkBg: { ...Typography.caption, color: '#CBD5E1', marginTop: 2 },
+  proGuestTitle: { ...Typography.bodySemi, color: BrandColors.deepNavy },
+  proGuestSub: { ...Typography.caption, color: SemanticColors.textSecondary, marginTop: 2 },
   hostAvatar: {
     width: 44,
     height: 44,

@@ -157,14 +157,14 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
       userId: recipientUserId,
       recipientRole,
       category: 'message',
-      title: 'New Roamverly Message',
+      title: 'New Bistro & Bed Message',
       body: text.slice(0, 120) || 'Sent an attachment',
       deepLink: `/(${recipientRole})/chat/${conv._id}`,
     });
 
     void sendExpoPushToUser({
       userId: String(recipientUserId),
-      title: 'New Roamverly Message',
+      title: 'New Bistro & Bed Message',
       body: text.slice(0, 120) || 'Sent an attachment',
       deepLink: `/(${recipientRole})/chat/${conv._id}`,
     }).catch(() => undefined);
@@ -173,6 +173,52 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
     io?.to(`conv:${conv._id}`).emit('chat:message', message);
 
     res.status(201).json({ message });
+  });
+
+  router.post('/apartments/:id/track-interest', async (req, res) => {
+    const apartment = await ApartmentModel.findById(req.params.id).lean();
+    if (!apartment) throw new AppError(404, 'NOT_FOUND', 'Apartment not found');
+
+    const uid = req.auth!.userId;
+    if (String(apartment.hostUserId) === uid) {
+      return res.json({ notified: false, reason: 'self_view' });
+    }
+
+    const action = req.body?.action === 'search' ? 'search' : 'view';
+    const searchQuery = String(req.body?.query || '').trim().slice(0, 60);
+    const guest = await UserModel.findById(uid).select('name city').lean();
+    const guestName = guest?.name || 'A guest';
+    const guestCity = guest?.city ? ` (${guest.city})` : '';
+
+    const title =
+      action === 'search' && searchQuery
+        ? `Guest Searched "${searchQuery}" • ${apartment.title}`
+        : `Guest Viewing Your Stay • ${apartment.title}`;
+    const body =
+      action === 'search' && searchQuery
+        ? `${guestName}${guestCity} searched "${searchQuery}" and saw your property ${apartment.title} in ${apartment.city}.`
+        : `${guestName}${guestCity} just opened your property ${apartment.title} (${apartment.city}).`;
+
+    const notif = await NotificationModel.create({
+      userId: apartment.hostUserId,
+      recipientRole: 'host',
+      category: 'booking',
+      title,
+      body,
+      deepLink: '/(host)/(tabs)/listings',
+    });
+
+    void sendExpoPushToUser({
+      userId: String(apartment.hostUserId),
+      title,
+      body,
+      deepLink: '/(host)/(tabs)/listings',
+    }).catch(() => undefined);
+
+    const io = getIO();
+    io?.to(`user:${apartment.hostUserId}`).emit('owner:notification', notif);
+
+    res.status(201).json({ notified: true, notification: notif });
   });
 
   router.get('/notifications', async (req, res) => {

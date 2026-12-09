@@ -27,6 +27,7 @@ import {
   getSettlementStatusMeta,
   isValidIsoDateRange,
 } from '../../../src/utils/format';
+import { getPropertyBookingCountForGuest, PRO_GUEST_REQUIRED_BOOKINGS } from '../../../src/utils/loyalty';
 
 export default function HostBookingDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -163,7 +164,7 @@ export default function HostBookingDetailScreen() {
 
   return (
     <ScreenWrapper padded={false} keyboardAvoid>
-      <DemoBanner roleLabel="HOST STAY OPS" note="Custom guest edits, reach-out & Admin Escrow +8h" />
+      <DemoBanner roleLabel="OWNER STAY OPS" note="Custom guest edits, reach-out & Admin Escrow +8h" />
       <AppHeader
         title={booking.reference}
         subtitle={`${booking.guestName} • ${booking.apartmentTitle}`}
@@ -213,7 +214,7 @@ export default function HostBookingDetailScreen() {
             <Text style={styles.finVal}>-{formatInrFromPaise(booking.commissionPaise)}</Text>
           </View>
           <View style={styles.finRow}>
-            <Text style={styles.finNetLabel}>3. Host Receives (After 8h)</Text>
+            <Text style={styles.finNetLabel}>3. Owner Receives (After 8h)</Text>
             <Text style={styles.finNetVal}>{formatInrFromPaise(booking.hostPayablePaise)}</Text>
           </View>
         </Card>
@@ -255,7 +256,7 @@ export default function HostBookingDetailScreen() {
               placeholder="e.g., Early check-in at 12 PM"
             />
             <InputField
-              label="Internal Host Note"
+              label="Internal Owner Note"
               value={gHostNotes}
               onChangeText={setGHostNotes}
               placeholder="e.g., VIP repeat guest, extra towels requested"
@@ -276,6 +277,14 @@ export default function HostBookingDetailScreen() {
             <View style={{ flex: 1 }}>
               <View style={styles.verifyTitleRow}>
                 <Text style={styles.sectionTitle}>Guest Verification & Profile</Text>
+                {getPropertyBookingCountForGuest(bookings, booking.guestId, booking.guestEmail, booking.apartmentId) >= PRO_GUEST_REQUIRED_BOOKINGS ? (
+                  <Badge
+                    label="PRO GUEST (3+ Stays)"
+                    icon="sparkles"
+                    bg={BrandColors.warmGoldSoft}
+                    fg={BrandColors.warmGoldDark}
+                  />
+                ) : null}
                 <Badge
                   label={guestKyc.status === 'verified' ? 'KYC Verified' : 'KYC Pending'}
                   icon="shield-checkmark-outline"
@@ -633,7 +642,7 @@ export default function HostBookingDetailScreen() {
                 }`
               : staySchedule.autoEnabled
               ? `Scheduled auto at ${apt.checkInTime} on ${booking.checkInDate}`
-              : 'Waiting Host verification'}
+              : 'Waiting Owner verification'}
           </Text>
           <Text style={styles.meta}>
             Check-out:{' '}
@@ -643,7 +652,7 @@ export default function HostBookingDetailScreen() {
                 }`
               : staySchedule.autoEnabled
               ? `Scheduled auto at ${apt.checkOutTime} on ${booking.checkOutDate}`
-              : 'Waiting Host verification'}
+              : 'Waiting Owner verification'}
           </Text>
           {booking.settlementEligibleAt ? (
             <Text style={styles.eligibleText}>

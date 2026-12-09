@@ -108,6 +108,12 @@ hostRouter.post('/apartments', async (req, res) => {
     city: z.string().min(2),
     neighborhood: z.string().min(2),
     address: z.string().min(4),
+    location: z
+      .object({
+        lat: z.number(),
+        lng: z.number(),
+      })
+      .optional(),
     buildingName: z.string().optional(),
     unitCategoryLabel: z.string().optional(),
     nightlyRatePaise: z.number().int().min(10000),

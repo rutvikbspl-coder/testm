@@ -52,14 +52,14 @@ export default function HostMoreScreen() {
   return (
     <ScreenWrapper padded={false} keyboardAvoid>
       <DemoBanner
-        roleLabel="HOST ACCOUNT"
+        roleLabel="OWNER ACCOUNT"
         onSwitchRole={() => {
           logout();
           router.replace('/(auth)/welcome');
         }}
       />
       <AppHeader
-        title="More & Host Settings"
+        title="More & Owner Settings"
         subtitle={currentUser?.hostProfile?.businessName || currentUser?.name}
       />
 
@@ -82,7 +82,7 @@ export default function HostMoreScreen() {
                   if (uploaded) {
                     updateProfile({ avatarUrl: uploaded.url });
                     setNotice(
-                      `Host profile photo updated (${uploaded.provider === 'cloudinary' ? 'Cloudinary CDN' : 'Cloudinary Test Mode'}).`
+                      `Owner profile photo updated (${uploaded.provider === 'cloudinary' ? 'Cloudinary CDN' : 'Cloudinary Test Mode'}).`
                     );
                   }
                 } catch (err) {
@@ -143,10 +143,10 @@ export default function HostMoreScreen() {
             <View style={{ marginTop: 12 }}>
               <InputField label="Business / Residence Name" value={bizName} onChangeText={setBizName} />
               <InputField label="Primary Address" value={bizAddress} onChangeText={setBizAddress} />
-              <InputField label="Host Bio" value={bizBio} onChangeText={setBizBio} multiline />
+              <InputField label="Owner Bio" value={bizBio} onChangeText={setBizBio} multiline />
               <InputField label="Verified Payout Bank" value={payoutBank} onChangeText={setPayoutBank} />
               <Button
-                title="Save Host Profile"
+                title="Save Owner Profile"
                 variant="gold"
                 size="sm"
                 onPress={() => {
@@ -157,7 +157,7 @@ export default function HostMoreScreen() {
                     payoutBankLabel: payoutBank.trim() || currentUser?.hostProfile?.payoutBankLabel,
                   });
                   setEditingProfile(false);
-                  setNotice('Host business profile & payout account updated.');
+                  setNotice('Owner business profile & payout account updated.');
                 }}
               />
             </View>
@@ -167,7 +167,7 @@ export default function HostMoreScreen() {
         <Card style={styles.menuCard}>
           <TouchableOpacity onPress={() => router.push('/(host)/profile')} style={styles.menuRow}>
             <Ionicons name="person-circle-outline" size={20} color={BrandColors.deepNavy} />
-            <Text style={styles.menuText}>Host Profile & Public Stays View</Text>
+            <Text style={styles.menuText}>Owner Profile & Public Stays View</Text>
             <Ionicons name="chevron-forward" size={18} color={SemanticColors.textMuted} />
           </TouchableOpacity>
           <Divider />
@@ -228,7 +228,7 @@ export default function HostMoreScreen() {
 
         {showTemplates ? (
           <Card style={styles.tplCard}>
-            <Text style={styles.tplHeading}>Saved Host Quick-Reply Templates</Text>
+            <Text style={styles.tplHeading}>Saved Owner Quick-Reply Templates</Text>
             {quickTemplates.map((tpl) => (
               <View key={tpl.id} style={styles.tplItem}>
                 <View style={styles.tplTop}>
@@ -275,7 +275,7 @@ export default function HostMoreScreen() {
             {BrandMeta.supportEmail} • {BrandMeta.supportPhone}
           </Text>
           <Text style={styles.supportHint}>
-            Host verification & payout exceptions are handled via secure operational review outside the app in Option 1.
+            Owner verification & payout exceptions are handled via secure operational review outside the app in Option 1.
           </Text>
         </Card>
 

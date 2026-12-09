@@ -10,7 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ListingImage } from '../../src/components/ListingImage';
@@ -33,14 +33,14 @@ const SLIDES = [
     badge: 'ADMIN ESCROW PROTECTION',
     title: 'Every booking held safely until check-out',
     subtitle:
-      'Payments stay protected in Roamverly Escrow and release to the Host 8 hours after departure.',
+      'Payments stay protected in Bistro & Bed Escrow and release to the Owner 8 hours after departure.',
     image:
       'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=1000&q=80',
   },
   {
     id: 'slide_3',
-    badge: 'ROAMVERLY HOSTING',
-    title: 'Flexible hosting with full custom control',
+    badge: 'BISTRO & BED OWNERS',
+    title: 'Flexible property management with full control',
     subtitle:
       'Custom calendar rates, Aadhaar & PAN verification, unit mapping & instant guest reach-out.',
     image:
@@ -50,6 +50,7 @@ const SLIDES = [
 
 export default function OnboardingSlidesScreen() {
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const { completeOnboarding } = useAppState();
   const [index, setIndex] = useState(0);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -81,6 +82,8 @@ export default function OnboardingSlidesScreen() {
   );
 
   const isLast = index === SLIDES.length - 1;
+  const footerClearance = Math.max(110, insets.bottom + 104);
+  const headerClearance = Math.max(76, insets.top + 68);
 
   return (
     <View style={styles.root}>
@@ -97,18 +100,25 @@ export default function OnboardingSlidesScreen() {
           const nextIdx = Math.round(e.nativeEvent.contentOffset.x / Math.max(1, width));
           setIndex(Math.max(0, Math.min(SLIDES.length - 1, nextIdx)));
         }}
-        style={{ flex: 1 }}
+        style={styles.flex}
       >
         {SLIDES.map((slide) => (
-          <View key={slide.id} style={{ width, height }}>
+          <View key={slide.id} style={[styles.slideWrap, { width, minHeight: height }]}>
             <ListingImage
               uri={slide.image}
-              style={{ width, height }}
+              style={{ position: 'absolute', top: 0, left: 0, width, height }}
               label={slide.badge}
             />
-            {/* Light bottom contrast band behind the text card only — top photo stays bright & vivid */}
             <View style={styles.bottomBand} pointerEvents="none" />
-            <SafeAreaView style={styles.slideOverlay} edges={['bottom']}>
+            <View
+              style={[
+                styles.slideContentContainer,
+                {
+                  paddingTop: headerClearance,
+                  paddingBottom: footerClearance,
+                },
+              ]}
+            >
               <View style={styles.bottomCard}>
                 <View style={styles.badgePill}>
                   <Text style={styles.badgeText}>{slide.badge}</Text>
@@ -116,7 +126,7 @@ export default function OnboardingSlidesScreen() {
                 <Text style={styles.title}>{slide.title}</Text>
                 <Text style={styles.subtitle}>{slide.subtitle}</Text>
               </View>
-            </SafeAreaView>
+            </View>
           </View>
         ))}
       </ScrollView>
@@ -187,7 +197,7 @@ export default function OnboardingSlidesScreen() {
             <Ionicons
               name={isLast ? 'arrow-forward-circle' : 'arrow-forward'}
               size={18}
-              color={BrandColors.deepNavy}
+              color={BrandColors.white}
             />
           </TouchableOpacity>
         </View>
@@ -201,34 +211,42 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: BrandColors.deepNavy,
   },
+  flex: {
+    flex: 1,
+  },
+  slideWrap: {
+    flex: 1,
+    position: 'relative',
+    justifyContent: 'flex-end',
+  },
   bottomBand: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    height: '44%',
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    height: '52%',
+    backgroundColor: 'rgba(11, 13, 17, 0.56)',
   },
-  slideOverlay: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 108,
+  slideContentContainer: {
+    flex: 1,
+    justifyContent: 'flex-end',
     paddingHorizontal: Spacing.lg,
   },
   bottomCard: {
     width: '100%',
-    backgroundColor: 'rgba(20, 33, 61, 0.88)',
+    maxWidth: 520,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(11, 13, 17, 0.92)',
     borderRadius: Radii.xl,
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
+    borderColor: 'rgba(233, 30, 90, 0.4)',
     gap: 6,
   },
   badgePill: {
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(233,162,59,0.22)',
+    backgroundColor: 'rgba(233, 30, 90, 0.22)',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
@@ -238,20 +256,20 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: 10,
     fontWeight: '800',
-    color: BrandColors.warmGold,
+    color: '#F9A8D4',
     letterSpacing: 0.7,
   },
   title: {
-    fontSize: 21,
-    lineHeight: 27,
+    fontSize: 20,
+    lineHeight: 26,
     fontWeight: '800',
     color: BrandColors.white,
   },
   subtitle: {
     fontSize: 13.5,
-    lineHeight: 19.5,
+    lineHeight: 19,
     fontWeight: '400',
-    color: '#E2E8F0',
+    color: '#E4E4E7',
   },
   topHeader: {
     position: 'absolute',
@@ -265,12 +283,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   logoPill: {
-    backgroundColor: 'rgba(20, 33, 61, 0.72)',
+    backgroundColor: 'rgba(11, 13, 17, 0.84)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    flexShrink: 1,
   },
   skipBtn: {
     flexDirection: 'row',
@@ -279,11 +301,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: Radii.pill,
-    backgroundColor: 'rgba(20, 33, 61, 0.82)',
+    backgroundColor: 'rgba(11, 13, 17, 0.88)',
     borderWidth: 1,
-    borderColor: 'rgba(233,162,59,0.55)',
+    borderColor: 'rgba(233, 30, 90, 0.65)',
   },
-  skipText: { fontSize: 13, fontWeight: '700', color: BrandColors.warmGold },
+  skipText: { fontSize: 13, fontWeight: '700', color: BrandColors.white },
   footerWrap: {
     position: 'absolute',
     left: 0,
@@ -306,12 +328,15 @@ const styles = StyleSheet.create({
   btnRow: {
     flexDirection: 'row',
     gap: 10,
+    maxWidth: 520,
+    width: '100%',
+    alignSelf: 'center',
   },
   backBtn: {
     width: 48,
     height: 48,
     borderRadius: Radii.md,
-    backgroundColor: 'rgba(20, 33, 61, 0.85)',
+    backgroundColor: 'rgba(11, 13, 17, 0.88)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.28)',
     alignItems: 'center',
@@ -327,5 +352,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
-  nextText: { ...Typography.bodySemi, color: BrandColors.deepNavy, fontSize: 15 },
+  nextText: { ...Typography.bodySemi, color: BrandColors.white, fontSize: 15 },
 });

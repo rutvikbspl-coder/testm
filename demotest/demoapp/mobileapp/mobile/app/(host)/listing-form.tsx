@@ -18,6 +18,7 @@ import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../s
 import { AccessMethod, CancellationPolicy, PropertyCategory } from '../../src/types/models';
 import { ACCESS_METHODS } from '../../src/utils/checkIn';
 import { pickAndUploadImage } from '../../src/utils/cloudinary';
+import { inferCoordinatesFromAddress } from '../../src/utils/location';
 
 const CATEGORIES: PropertyCategory[] = [
   'Serviced Loft',
@@ -77,7 +78,7 @@ export default function HostListingFormScreen() {
   const [address, setAddress] = useState(
     existing?.address || '100 Feet Road, Indiranagar, Bengaluru'
   );
-  const [buildingName, setBuildingName] = useState(existing?.buildingName || 'Veranda Suites');
+  const [buildingName, setBuildingName] = useState(existing?.buildingName || 'B&B Suites');
   const [offerBadge, setOfferBadge] = useState(existing?.offerBadge || '');
   const [category, setCategory] = useState<PropertyCategory>(existing?.category || 'Serviced Loft');
   const [policy, setPolicy] = useState<CancellationPolicy>(
@@ -176,7 +177,8 @@ export default function HostListingFormScreen() {
       city: city.trim() || 'Bengaluru',
       neighborhood: neighborhood.trim() || 'Central',
       address: address.trim() || `${neighborhood.trim() || 'Central'}, ${city.trim() || 'Bengaluru'}`,
-      buildingName: buildingName.trim() || 'Roamverly Suites',
+      mapCoords: inferCoordinatesFromAddress(address, neighborhood, city),
+      buildingName: buildingName.trim() || 'Bistro & Bed Suites',
       offerBadge: offerBadge.trim() || undefined,
       description: description.trim() || 'Thoughtfully furnished serviced apartment.',
       category,
@@ -224,7 +226,7 @@ export default function HostListingFormScreen() {
       }
     >
       <DemoBanner
-        roleLabel="ROAMVERLY LISTING STUDIO"
+        roleLabel="BISTRO & BED LISTING STUDIO"
         note="Customize every field, amenity, rule, rate & photo"
       />
       <AppHeader

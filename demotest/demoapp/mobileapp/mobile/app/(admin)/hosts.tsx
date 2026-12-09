@@ -55,16 +55,16 @@ export default function AdminHostsDirectoryScreen() {
   return (
     <ScreenWrapper padded={false} keyboardAvoid>
       <DemoBanner
-        roleLabel="ADMIN • HOST PROFILES (READ-ONLY)"
-        note="Inspect Host KYC, Payout Route & Escrow Balances"
+        roleLabel="ADMIN • OWNER PROFILES (READ-ONLY)"
+        note="Inspect Owner KYC, Payout Route & Escrow Balances"
         onSwitchRole={() => {
           logout();
           router.replace('/(auth)/welcome');
         }}
       />
       <AppHeader
-        title="Admin Host Profiles"
-        subtitle={`${hosts.length} registered host account(s) • Read-Only`}
+        title="Admin Owner Profiles"
+        subtitle={`${hosts.length} registered owner account(s) • Read-Only`}
         onBack={() => router.replace('/(admin)/payments')}
         rightAction={
           <TouchableOpacity
@@ -98,7 +98,7 @@ export default function AdminHostsDirectoryScreen() {
           </TouchableOpacity>
           <View style={[styles.modePill, styles.modePillActive]}>
             <Text style={[styles.modePillText, styles.modePillTextActive]}>
-              Hosts ({hosts.length})
+              Owners ({hosts.length})
             </Text>
           </View>
         </View>
@@ -107,13 +107,13 @@ export default function AdminHostsDirectoryScreen() {
           <View style={styles.infoRow}>
             <Ionicons name="shield-checkmark" size={18} color={BrandColors.warmGold} />
             <Text style={styles.infoText}>
-              Read-Only Host Audit: Inspect KYC (Aadhaar/PAN/Property NOC), Razorpay Route payout accounts, listings, and escrow payouts.
+              Read-Only Owner Audit: Inspect KYC (Aadhaar/PAN/Property NOC), Razorpay Route payout accounts, listings, and escrow payouts.
             </Text>
           </View>
         </Card>
 
         <InputField
-          placeholder="Search host name, business, city, PAN, or host ID..."
+          placeholder="Search owner name, business, city, PAN, or owner ID..."
           value={query}
           onChangeText={setQuery}
         />
@@ -121,7 +121,7 @@ export default function AdminHostsDirectoryScreen() {
         <View style={styles.filterRow}>
           {(
             [
-              ['all', `All Hosts (${hosts.length})`],
+              ['all', `All Owners (${hosts.length})`],
               ['verified', 'KYC Verified'],
               ['with_escrow', 'Active Escrow Hold'],
             ] as [HostFilter, string][]
@@ -142,9 +142,9 @@ export default function AdminHostsDirectoryScreen() {
         {filtered.length === 0 ? (
           <EmptyState
             icon="people-outline"
-            title="No hosts match filter"
+            title="No owners match filter"
             message="Adjust your search query or filter."
-            actionTitle="Show All Hosts"
+            actionTitle="Show All Owners"
             onAction={() => {
               setFilter('all');
               setQuery('');

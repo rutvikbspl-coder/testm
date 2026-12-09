@@ -1,25 +1,25 @@
 import { Platform } from 'react-native';
 
 export const BrandColors = {
-  deepNavy: '#14213D',
-  deepNavyLight: '#1E3158',
-  warmGold: '#E9A23B',
-  warmGoldSoft: '#FDF3E1',
-  warmGoldDark: '#C47F1B',
-  ivory: '#F8F7F2',
+  deepNavy: '#0B0D11',
+  deepNavyLight: '#1B1F27',
+  warmGold: '#E91E5A',
+  warmGoldSoft: '#FCE7EF',
+  warmGoldDark: '#B81345',
+  ivory: '#FFF7F9',
   white: '#FFFFFF',
-  charcoal: '#182230',
+  charcoal: '#14171F',
 } as const;
 
 export const SemanticColors = {
-  background: BrandColors.ivory,
+  background: '#FAF8F9',
   surface: BrandColors.white,
-  surfaceMuted: '#EFECE4',
+  surfaceMuted: '#F3EDF0',
   textPrimary: BrandColors.charcoal,
-  textSecondary: '#546072',
-  textMuted: '#7C8798',
-  border: '#E2DFD5',
-  borderStrong: '#CCC7B8',
+  textSecondary: '#52525B',
+  textMuted: '#71717A',
+  border: '#E9E0E4',
+  borderStrong: '#D8C9D0',
   success: '#177E58',
   successSoft: '#E3F5ED',
   warning: '#B86B00',
@@ -28,7 +28,7 @@ export const SemanticColors = {
   dangerSoft: '#FDEAEA',
   info: '#1D5BBF',
   infoSoft: '#E8F0FE',
-  overlay: 'rgba(20, 33, 61, 0.52)',
+  overlay: 'rgba(11, 13, 17, 0.56)',
 } as const;
 
 export const Spacing = {
@@ -99,10 +99,10 @@ export const Shadows = {
 };
 
 export const BrandMeta = {
-  name: 'Roamverly',
-  pronunciation: 'roam-ver-lee',
-  tagline: 'Find your place, wherever you go.',
-  supportEmail: 'support@roamverly.example',
+  name: 'Bistro & Bed',
+  pronunciation: 'bistro-and-bed',
+  tagline: 'B&B • Curated stays, coffee & city comfort.',
+  supportEmail: 'support@bistroandbed.example',
   supportPhone: '+91 80 4123 9900 (09:00–21:00 IST)',
   commissionFixedPaise: 100000, // INR 1,000 fixed commission per Option 1 spec
 } as const;

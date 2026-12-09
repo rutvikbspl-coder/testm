@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import Svg, { Rect, Path, Circle, Line } from 'react-native-svg';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { BrandColors, BrandMeta } from '../theme/tokens';
+
+const BNB_LOGO_SOURCE = require('../../assets/bnb-logo.png');
 
 interface RoamverlyMarkProps {
   size?: number;
@@ -9,30 +10,32 @@ interface RoamverlyMarkProps {
 }
 
 /**
- * Original Roamverly emblem: a geometric rooftop arch framing a compass star & keyhole.
+ * Bistro & Bed (B&B) brand emblem rendered cleanly with rounded frame for light & dark surfaces.
  */
 export function RoamverlyMark({ size = 40, variant = 'navy' }: RoamverlyMarkProps) {
-  const bg = variant === 'navy' ? BrandColors.deepNavy : BrandColors.white;
-  const stroke = variant === 'navy' ? BrandColors.ivory : BrandColors.deepNavy;
-
+  const radius = Math.max(8, Math.round(size * 0.24));
   return (
-    <Svg width={size} height={size} viewBox="0 0 64 64" fill="none">
-      <Rect width="64" height="64" rx="16" fill={bg} />
-      {/* Rooftop arch */}
-      <Path
-        d="M14 31L32 15L50 31V48C50 49.6569 48.6569 51 47 51H17C15.3431 51 14 49.6569 14 48V31Z"
-        stroke={stroke}
-        strokeWidth="3.2"
-        strokeLinejoin="round"
+    <View
+      style={[
+        styles.markWrap,
+        {
+          width: size,
+          height: size,
+          borderRadius: radius,
+          borderColor: variant === 'light' ? 'rgba(255,255,255,0.45)' : 'rgba(11,13,17,0.12)',
+        },
+      ]}
+    >
+      <Image
+        source={BNB_LOGO_SOURCE}
+        resizeMode="contain"
+        style={{
+          width: size - 2,
+          height: size - 2,
+          borderRadius: Math.max(6, radius - 1),
+        }}
       />
-      {/* Warm gold compass horizon + pin */}
-      <Circle cx="32" cy="33" r="8" fill={BrandColors.warmGold} />
-      <Circle cx="32" cy="33" r="3" fill={bg} />
-      <Line x1="32" y1="21" x2="32" y2="25" stroke={BrandColors.warmGold} strokeWidth="2.5" strokeLinecap="round" />
-      <Line x1="32" y1="41" x2="32" y2="45" stroke={BrandColors.warmGold} strokeWidth="2.5" strokeLinecap="round" />
-      <Line x1="20" y1="33" x2="24" y2="33" stroke={BrandColors.warmGold} strokeWidth="2.5" strokeLinecap="round" />
-      <Line x1="40" y1="33" x2="44" y2="33" stroke={BrandColors.warmGold} strokeWidth="2.5" strokeLinecap="round" />
-    </Svg>
+    </View>
   );
 }
 
@@ -47,10 +50,10 @@ export function RoamverlyWordmark({
   showTagline = false,
   inverted = false,
 }: RoamverlyWordmarkProps) {
-  const iconSize = size === 'lg' ? 52 : size === 'md' ? 36 : 28;
-  const titleSize = size === 'lg' ? 28 : size === 'md' ? 20 : 16;
+  const iconSize = size === 'lg' ? 58 : size === 'md' ? 44 : 34;
+  const titleSize = size === 'lg' ? 25 : size === 'md' ? 19 : 15;
   const textColor = inverted ? BrandColors.white : BrandColors.deepNavy;
-  const subColor = inverted ? '#CBD5E1' : '#546072';
+  const subColor = inverted ? '#E4E4E7' : '#52525B';
 
   return (
     <View style={styles.row}>
@@ -58,18 +61,37 @@ export function RoamverlyWordmark({
       <View style={styles.textWrap}>
         <View style={styles.titleRow}>
           <Text style={[styles.title, { fontSize: titleSize, color: textColor }]}>
-            Roam<Text style={{ color: BrandColors.warmGold }}>verly</Text>
+            BISTRO<Text style={{ color: BrandColors.warmGold }}>&amp;BED</Text>
           </Text>
         </View>
         {showTagline ? (
-          <Text style={[styles.tagline, { color: subColor }]}>{BrandMeta.tagline}</Text>
-        ) : null}
+          <Text style={[styles.tagline, { color: subColor }]} numberOfLines={1}>
+            {BrandMeta.tagline}
+          </Text>
+        ) : (
+          <Text
+            style={[
+              styles.microSub,
+              { color: inverted ? 'rgba(255,255,255,0.75)' : BrandColors.warmGoldDark },
+            ]}
+            numberOfLines={1}
+          >
+            B&amp;B STAYS
+          </Text>
+        )}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  markWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: BrandColors.white,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -77,19 +99,25 @@ const styles = StyleSheet.create({
   },
   textWrap: {
     justifyContent: 'center',
+    flexShrink: 1,
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
   },
   title: {
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  microSub: {
+    fontSize: 9.5,
     fontWeight: '800',
-    letterSpacing: -0.5,
+    letterSpacing: 1.2,
+    marginTop: 1,
   },
   tagline: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '500',
     marginTop: 2,
   },
 });
-

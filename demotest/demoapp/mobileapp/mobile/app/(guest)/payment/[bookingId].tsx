@@ -88,7 +88,7 @@ export default function GuestPaymentCheckoutScreen() {
                 key: orderData.keyId,
                 amount: orderData.amountPaise,
                 currency: orderData.currency || 'INR',
-                name: 'Roamverly',
+                name: 'Bistro & Bed',
                 description: `${booking.apartmentTitle} (${booking.reference})`,
                 order_id: orderData.orderId,
                 prefill: {
@@ -164,7 +164,7 @@ export default function GuestPaymentCheckoutScreen() {
         }
       />
       <AppHeader
-        title="Roamverly Checkout"
+        title="Bistro & Bed Checkout"
         subtitle={`Ref ${booking.reference}`}
         onBack={() => router.back()}
       />
@@ -214,7 +214,7 @@ export default function GuestPaymentCheckoutScreen() {
                 {booking.apartmentTitle} • {booking.nights} nights
               </Text>
               <Text style={styles.escrowHint}>
-                Escrow Protection: Funds are held in the Roamverly Admin Account and released to your host (net of platform fee) 8 hours after verified check-out.
+                Escrow Protection: Funds are held in the Bistro &amp; Bed Admin Account and released to the owner (net of platform fee) 8 hours after verified check-out.
               </Text>
               <Divider />
               <Text style={styles.sectionLabel}>Select Payment Method</Text>

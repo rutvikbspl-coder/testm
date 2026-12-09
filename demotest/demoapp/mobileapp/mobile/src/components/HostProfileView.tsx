@@ -16,6 +16,7 @@ import {
 import { ApartmentCard } from './ApartmentCard';
 import { useAppState } from '../store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../theme/tokens';
+import { isProOwnerRating } from '../utils/loyalty';
 
 export function HostProfileView({
   hostId,
@@ -31,6 +32,7 @@ export function HostProfileView({
     savedIds,
     toggleSaved,
     startConversationWithHost,
+    requireAccountForActivity,
     switchRole,
     logout,
   } = useAppState();
@@ -42,15 +44,15 @@ export function HostProfileView({
   const isMyHostProfile = currentUser?.hostProfile?.id === hostId;
 
   const hostName = isMyHostProfile
-    ? currentUser?.name || sampleApt?.hostName || 'Roamverly Host'
-    : sampleApt?.hostName || 'Roamverly Host';
+    ? currentUser?.name || sampleApt?.hostName || 'Bistro & Bed Owner'
+    : sampleApt?.hostName || 'Bistro & Bed Owner';
   const businessName = isMyHostProfile
     ? currentUser?.hostProfile?.businessName || `${hostName} Residences`
     : sampleApt?.buildingName
     ? `${hostName} • ${sampleApt.buildingName}`
     : `${hostName} Residences`;
   const initials = isMyHostProfile
-    ? currentUser?.initials || 'RH'
+    ? currentUser?.initials || 'RO'
     : sampleApt?.hostInitials ||
       hostName
         .split(' ')
@@ -60,8 +62,8 @@ export function HostProfileView({
         .toUpperCase();
   const hostBio = isMyHostProfile
     ? currentUser?.hostProfile?.bio ||
-      'Verified Roamverly Host offering spotless serviced apartments, fast fiber Wi-Fi, and reliable self check-in.'
-    : 'Verified Roamverly Host committed to spotless residences, fast fiber Wi-Fi, and responsive guest care.';
+      'Verified Bistro & Bed Owner offering spotless serviced apartments, fast fiber Wi-Fi, and reliable self check-in.'
+    : 'Verified Bistro & Bed Owner committed to spotless residences, fast fiber Wi-Fi, and responsive guest care.';
   const hostAddress = isMyHostProfile
     ? currentUser?.hostProfile?.address || currentUser?.city || 'India'
     : sampleApt
@@ -84,7 +86,7 @@ export function HostProfileView({
   return (
     <ScreenWrapper padded={false}>
       <DemoBanner
-        roleLabel={viewerMode === 'host' ? 'HOST PUBLIC PROFILE' : 'HOST PROFILE'}
+        roleLabel={viewerMode === 'host' ? 'OWNER PUBLIC PROFILE' : 'OWNER PROFILE'}
         note="Verified identity, listings & guest reviews"
         onSwitchRole={() => {
           logout();
@@ -92,7 +94,7 @@ export function HostProfileView({
         }}
       />
       <AppHeader
-        title="Host Profile"
+        title="Owner Profile"
         subtitle={businessName}
         onBack={() => router.back()}
         rightAction={
@@ -122,12 +124,22 @@ export function HostProfileView({
               </View>
             )}
             <View style={{ flex: 1 }}>
-              <Badge
-                label="IDENTITY & PAYOUT VERIFIED"
-                icon="shield-checkmark-outline"
-                bg="rgba(233,162,59,0.22)"
-                fg={BrandColors.warmGold}
-              />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <Badge
+                  label="IDENTITY & PAYOUT VERIFIED"
+                  icon="shield-checkmark-outline"
+                  bg="rgba(233,162,59,0.22)"
+                  fg={BrandColors.warmGold}
+                />
+                {isProOwnerRating(Number(avgRating)) ? (
+                  <Badge
+                    label="Pro Owner"
+                    icon="ribbon"
+                    bg={BrandColors.warmGold}
+                    fg={BrandColors.white}
+                  />
+                ) : null}
+              </View>
               <Text style={styles.hostName}>{hostName}</Text>
               <Text style={styles.bizSub}>{businessName}</Text>
               <Text style={styles.locationLine}>
@@ -166,7 +178,7 @@ export function HostProfileView({
           <View style={styles.trustRow}>
             <Ionicons name="lock-closed-outline" size={15} color={SemanticColors.success} />
             <Text style={styles.trustText}>
-              Protected by Roamverly Admin Escrow & Airbnb-style chat privacy
+              Protected by Bistro &amp; Bed Admin Escrow &amp; Airbnb-style chat privacy
             </Text>
           </View>
           {viewerMode === 'guest' && sampleApt ? (
@@ -175,6 +187,9 @@ export function HostProfileView({
               variant="gold"
               icon="chatbubble-outline"
               onPress={() => {
+                if (!requireAccountForActivity('message the property owner', `/(guest)/host/${hostId}`)) {
+                  return;
+                }
                 const cid = startConversationWithHost(sampleApt.id);
                 router.push({ pathname: '/(guest)/chat/[id]', params: { id: cid } });
               }}
@@ -218,7 +233,7 @@ export function HostProfileView({
           <EmptyState
             icon="business-outline"
             title="No listings published yet"
-            message="This host does not have any published apartments right now."
+            message="This owner does not have any published apartments right now."
           />
         ) : (
           hostListings.map((apt) => (
@@ -226,7 +241,10 @@ export function HostProfileView({
               key={apt.id}
               apartment={apt}
               isSaved={savedIds.includes(apt.id)}
-              onToggleSave={() => toggleSaved(apt.id)}
+              onToggleSave={() => {
+                if (!requireAccountForActivity('save properties', `/(guest)/host/${hostId}`)) return;
+                toggleSaved(apt.id);
+              }}
               onPress={() =>
                 viewerMode === 'host'
                   ? router.push({ pathname: '/(host)/listing-form', params: { id: apt.id } })
@@ -273,7 +291,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { fontSize: 22, fontWeight: '800', color: BrandColors.deepNavy },
+  avatarText: { fontSize: 22, fontWeight: '800', color: BrandColors.white },
   hostName: { ...Typography.h1, color: BrandColors.white, marginTop: 6 },
   bizSub: { ...Typography.caption, color: BrandColors.warmGold, fontWeight: '700', marginTop: 2 },
   locationLine: { ...Typography.caption, color: '#CBD5E1', marginTop: 3 },

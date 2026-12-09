@@ -16,7 +16,7 @@ export default function HostMessagesScreen() {
 
   return (
     <ScreenWrapper padded={false}>
-      <DemoBanner roleLabel="HOST INBOX" note="Reach out to any guest & use quick templates" />
+      <DemoBanner roleLabel="OWNER INBOX" note="Reach out to any guest & use quick templates" />
       <AppHeader
         title="Guest Messages"
         subtitle="Reach out flexibly to inquiries, arrivals & in-house guests"

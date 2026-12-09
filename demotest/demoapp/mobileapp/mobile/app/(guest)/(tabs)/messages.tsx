@@ -3,6 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  AccountRequiredGate,
   AppHeader,
   Badge,
   Card,
@@ -30,14 +31,21 @@ export default function GuestMessagesScreen() {
           router.replace('/(auth)/welcome');
         }}
       />
-      <AppHeader title="Messages" subtitle="Direct Guest–Host apartment chats" />
+      <AppHeader title="Messages" subtitle="Direct Guest–Owner apartment chats" />
 
+      {!currentUser ? (
+        <AccountRequiredGate
+          title="Chat with Property Owners"
+          message="Please register or sign in first to start or view conversations with owners."
+          redirectPath="/(guest)/messages"
+        />
+      ) : (
       <View style={styles.wrap}>
         {guestThreads.length === 0 ? (
           <EmptyState
             icon="chatbubbles-outline"
             title="No messages yet"
-            message="Tap Contact Host on any apartment or booking to start chatting."
+            message="Tap Contact Owner on any apartment or booking to start chatting."
             actionTitle="Explore Apartments"
             onAction={() => router.push('/(guest)/explore')}
           />
@@ -110,13 +118,13 @@ export default function GuestMessagesScreen() {
           <View style={styles.supportRow}>
             <Ionicons name="help-buoy-outline" size={22} color={BrandColors.deepNavy} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.supportTitle}>Roamverly Platform Support (Option 1)</Text>
+              <Text style={styles.supportTitle}>Bistro &amp; Bed Platform Support (Option 1)</Text>
               <Text style={styles.supportSub}>
                 Email: {BrandMeta.supportEmail} • Phone: {BrandMeta.supportPhone}
               </Text>
               {showSupportDetails ? (
                 <Text style={styles.supportExtra}>
-                  24x7 arrival assistance & payment support. For booking-specific questions, tap any host thread above.
+                  24x7 arrival assistance & payment support. For booking-specific questions, tap any owner thread above.
                 </Text>
               ) : null}
             </View>
@@ -128,6 +136,7 @@ export default function GuestMessagesScreen() {
           </View>
         </Card>
       </View>
+      )}
     </ScreenWrapper>
   );
 }

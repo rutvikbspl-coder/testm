@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { ApartmentCard } from '../../../src/components/ApartmentCard';
 import {
+  AccountRequiredGate,
   AppHeader,
   Button,
   Card,
@@ -18,6 +19,7 @@ import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../.
 
 export default function GuestSavedScreen() {
   const {
+    currentUser,
     apartments,
     savedIds,
     toggleSaved,
@@ -52,6 +54,13 @@ export default function GuestSavedScreen() {
         subtitle={`${savedIds.length} favourites • ${collections.length} collections`}
       />
 
+      {!currentUser ? (
+        <AccountRequiredGate
+          title="Save Your Favourite Stays"
+          message="Register an account or sign in to create wishlists and save properties."
+          redirectPath="/(guest)/saved"
+        />
+      ) : (
       <View style={styles.wrap}>
         {notice ? (
           <View style={{ marginBottom: Spacing.md }}>
@@ -156,6 +165,7 @@ export default function GuestSavedScreen() {
           ))
         )}
       </View>
+      )}
     </ScreenWrapper>
   );
 }

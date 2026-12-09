@@ -51,14 +51,14 @@ export const CHAT_PRIVACY_CASE_STUDY: ChatSafetyRule[] = [
     id: 'rule_checked_out',
     title: '3. Number Automatically Removed After Check-Out',
     summary:
-      'As soon as Check-Out completes, the contact number card is removed and phone sharing is locked again so guest & host privacy is protected post-stay.',
+      'As soon as Check-Out completes, the contact number card is removed and phone sharing is locked again so guest & owner privacy is protected post-stay.',
     icon: 'eye-off-outline',
   },
   {
     id: 'rule_documents',
     title: '4. Never Share ID or Financial Documents in Chat',
     summary:
-      'Aadhaar, PAN, Passport, Driving License, bank statements, and card numbers are always blocked in chat. Identity KYC happens strictly via Roamverly’s encrypted verification.',
+      'Aadhaar, PAN, Passport, Driving License, bank statements, and card numbers are always blocked in chat. Identity KYC happens strictly via Bistro & Bed’s encrypted verification.',
     icon: 'document-lock-outline',
   },
 ];
@@ -129,7 +129,7 @@ export function getChatPrivacyState(booking?: BookingRecord): ChatPrivacyState {
       badgeLabel: 'CHECKED OUT • NUMBER REMOVED',
       title: 'Contact Number Removed Post-Stay',
       description:
-        'Stay completed. Direct phone numbers have been removed from this thread and cannot be shared in chat for guest & host privacy.',
+        'Stay completed. Direct phone numbers have been removed from this thread and cannot be shared in chat for guest & owner privacy.',
       canViewPhone: false,
       canSharePhoneInChat: false,
       canShareDocuments: false,
@@ -175,7 +175,7 @@ export function getChatPrivacyState(booking?: BookingRecord): ChatPrivacyState {
     badgeLabel: 'PENDING • PRIVACY SHIELD',
     title: 'Phone & Document Sharing Restricted',
     description:
-      'Keep communication on Roamverly until check-in. Direct phone info unlocks at Check-In and personal/ID documents are always blocked.',
+      'Keep communication on Bistro & Bed until check-in. Direct phone info unlocks at Check-In and personal/ID documents are always blocked.',
     canViewPhone: false,
     canSharePhoneInChat: false,
     canShareDocuments: false,
@@ -279,7 +279,7 @@ export function validateChatMessage(
       violationType: 'document',
       reason:
         'Personal or ID documents cannot be shared in chat. Only verified stay guides and landmark photos are allowed.',
-      hint: 'Use Roamverly’s encrypted KYC flow instead of sending IDs or PDFs in chat.',
+      hint: 'Use Bistro & Bed’s encrypted KYC flow instead of sending IDs or PDFs in chat.',
     };
   }
 
@@ -294,7 +294,7 @@ export function validateChatMessage(
       violationType: 'document',
       reason:
         'Do not share Aadhaar, PAN, Passport, Driving License, bank cards, or ID documents in chat.',
-      hint: 'For safety & privacy, all identity verification stays inside Roamverly KYC.',
+      hint: 'For safety & privacy, all identity verification stays inside Bistro & Bed KYC.',
     };
   }
 
@@ -311,7 +311,7 @@ export function validateChatMessage(
       violationType: 'off_platform',
       reason:
         'Emails, external links, and outside messaging/payment apps (WhatsApp, UPI links, etc.) are blocked in chat.',
-      hint: 'Keep all messages and payments inside Roamverly to stay protected.',
+      hint: 'Keep all messages and payments inside Bistro & Bed to stay protected.',
     };
   }
 
@@ -326,7 +326,7 @@ export function validateChatMessage(
         ? 'Phone numbers cannot be shared after check-out. Contact details are removed post-stay for privacy.'
         : 'Phone numbers cannot be shared before check-in. Verified contact info unlocks automatically after check-in.',
       hint: isPost
-        ? 'Use Roamverly Support if you need post-stay assistance.'
+        ? 'Use Bistro & Bed Support if you need post-stay assistance.'
         : 'Coordinate arrival ETA here in chat — your number unlocks once Checked In.',
     };
   }

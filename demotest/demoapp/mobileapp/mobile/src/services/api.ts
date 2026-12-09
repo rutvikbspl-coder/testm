@@ -146,6 +146,10 @@ export const roamverlyApi = {
   reportReview: (id: string) => apiClient.post(`/host/reviews/${id}/report`),
 
   // Messaging, Notifications & Media
+  trackApartmentInterest: (
+    apartmentId: string,
+    payload: { action: 'view' | 'search'; query?: string }
+  ) => apiClient.post(`/apartments/${apartmentId}/track-interest`, payload),
   getConversations: () => apiClient.get('/conversations'),
   createConversation: (apartmentId: string) => apiClient.post('/conversations', { apartmentId }),
   getMessages: (conversationId: string) => apiClient.get(`/conversations/${conversationId}/messages`),

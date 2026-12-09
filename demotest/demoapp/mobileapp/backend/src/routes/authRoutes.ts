@@ -31,6 +31,7 @@ authRouter.post('/otp/request', async (req, res) => {
     throw new AppError(400, 'VALIDATION_ERROR', 'Valid email is required');
   }
   const email = parsed.data.email.toLowerCase().trim();
+  const existingUser = await UserModel.findOne({ email }).select('_id status').lean();
   const code =
     env.nodeEnv === 'production'
       ? String(Math.floor(100000 + Math.random() * 899999))
@@ -45,13 +46,14 @@ authRouter.post('/otp/request', async (req, res) => {
 
   const delivery = await sendEmailViaBrevo({
     toEmail: email,
-    subject: 'Your Roamverly verification code',
-    htmlContent: `<p>Your Roamverly 6-digit login code is <strong>${code}</strong>. It expires in 10 minutes.</p>`,
+    subject: 'Your Bistro & Bed verification code',
+    htmlContent: `<p>Your Bistro & Bed 6-digit login code is <strong>${code}</strong>. It expires in 10 minutes.</p>`,
   });
 
   res.json({
     ok: true,
     email,
+    accountExists: Boolean(existingUser && existingUser.status === 'active'),
     expiresInSeconds: 600,
     deliveredVia: delivery.deliveredVia,
     ...(env.nodeEnv !== 'production' ? { devOtpHint: code } : {}),
