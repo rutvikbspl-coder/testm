@@ -383,8 +383,8 @@ export default function GuestBookingDetailScreen() {
             title="Message Owner"
             variant="outline"
             icon="chatbubble-outline"
-            onPress={() => {
-              const cid = startConversationForBooking(booking.id);
+            onPress={async () => {
+              const cid = await startConversationForBooking(booking.id);
               router.push({ pathname: '/(guest)/chat/[id]', params: { id: cid } });
             }}
             style={styles.halfBtn}
@@ -429,15 +429,19 @@ export default function GuestBookingDetailScreen() {
                   <Button
                     title="Save Date Change"
                     size="sm"
-                    onPress={() => {
+                    onPress={async () => {
                       if (!isValidIsoDateRange(newIn, newOut)) {
                         setDateError('Enter valid YYYY-MM-DD dates with Check-out after Check-in.');
                         return;
                       }
                       setDateError(undefined);
-                      requestGuestBookingChange(booking.id, newIn.trim(), newOut.trim(), booking.adults);
-                      setEditingDates(false);
-                      setNotice('Stay dates & quote updated.');
+                      try {
+                        await requestGuestBookingChange(booking.id, newIn.trim(), newOut.trim(), booking.adults);
+                        setEditingDates(false);
+                        setNotice('Stay dates & quote updated.');
+                      } catch (err) {
+                        setDateError(err instanceof Error ? err.message : 'Unable to update dates.');
+                      }
                     }}
                     style={styles.halfBtn}
                   />
@@ -463,8 +467,8 @@ export default function GuestBookingDetailScreen() {
                     title="Confirm Cancel"
                     variant="danger"
                     size="sm"
-                    onPress={() => {
-                      cancelGuestBooking(booking.id);
+                    onPress={async () => {
+                      await cancelGuestBooking(booking.id);
                       setConfirmCancel(false);
                       setNotice(
                         refundPreviewPaise > 0

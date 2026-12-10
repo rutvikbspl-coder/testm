@@ -238,14 +238,14 @@ export default function BecomeHostWizardScreen() {
     setStep((s) => Math.min(5, s + 1));
   };
 
-  const handleLaunch = (publishStatus: 'published' | 'draft') => {
+  const handleLaunch = async (publishStatus: 'published' | 'draft') => {
     const cleanAadhaar = aadhaar.replace(/\D/g, '');
     const cleanAccount = accountNumber.replace(/\D/g, '');
     const last4Acct = cleanAccount.slice(-4) || '4821';
     const cleanIfsc = ifscCode.trim().toUpperCase();
     const payoutLabel = `${bankName.trim()} •••• ${last4Acct} (IFSC ${cleanIfsc})`;
 
-    becomeHost(
+    const ok = await becomeHost(
       businessName.trim(),
       address.trim(),
       payoutLabel,
@@ -301,7 +301,9 @@ export default function BecomeHostWizardScreen() {
         },
       }
     );
-    router.replace('/(host)/dashboard');
+    if (ok) {
+      router.replace('/(host)/dashboard');
+    }
   };
 
   return (

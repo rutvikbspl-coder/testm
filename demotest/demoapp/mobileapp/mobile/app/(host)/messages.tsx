@@ -35,8 +35,8 @@ export default function HostMessagesScreen() {
               {hostBookings.map((b) => (
                 <TouchableOpacity
                   key={b.id}
-                  onPress={() => {
-                    const cid = startConversationForBooking(b.id);
+                  onPress={async () => {
+                    const cid = await startConversationForBooking(b.id);
                     router.push({ pathname: '/(host)/chat/[id]', params: { id: cid } });
                   }}
                   style={styles.reachChip}

@@ -35,6 +35,7 @@ export default function GuestProfileScreen() {
     switchRole,
     scheduleBackgroundTestNotification,
     logout,
+    deleteAccountLive,
     savedIds,
     showToast,
   } = useAppState();
@@ -431,12 +432,16 @@ export default function GuestProfileScreen() {
                 style={{ flex: 1 }}
               />
               <Button
-                title="Delete Demo Session"
+                title={appMode === 'live' ? 'Confirm Delete Account' : 'Delete Demo Session'}
                 variant="danger"
                 size="sm"
-                onPress={() => {
-                  logout();
-                  router.replace('/(auth)/welcome');
+                onPress={async () => {
+                  try {
+                    await deleteAccountLive();
+                    router.replace('/(auth)/welcome');
+                  } catch {
+                    showToast('Delete Failed', 'Unable to delete account right now.', 'danger');
+                  }
                 }}
                 style={{ flex: 1 }}
               />

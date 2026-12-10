@@ -31,9 +31,17 @@ export interface IReview extends Document {
   guestUserId: mongoose.Types.ObjectId;
   guestName: string;
   rating: number;
+  categories?: {
+    cleanliness: number;
+    checkIn: number;
+    communication: number;
+    wifiAndAccuracy: number;
+  };
   comment: string;
+  photos?: string[];
   hostReply?: string;
   reported: boolean;
+  reportReason?: string;
   createdAt: Date;
 }
 
@@ -44,9 +52,17 @@ const ReviewSchema = new Schema<IReview>(
     guestUserId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     guestName: { type: String, required: true },
     rating: { type: Number, required: true, min: 1, max: 5 },
+    categories: {
+      cleanliness: { type: Number, min: 1, max: 5 },
+      checkIn: { type: Number, min: 1, max: 5 },
+      communication: { type: Number, min: 1, max: 5 },
+      wifiAndAccuracy: { type: Number, min: 1, max: 5 },
+    },
     comment: { type: String, required: true },
+    photos: { type: [String], default: undefined },
     hostReply: { type: String },
     reported: { type: Boolean, default: false },
+    reportReason: { type: String },
   },
   { timestamps: true }
 );

@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, Image, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { roamverlyApi } from '../services/api';
 import {
   AppHeader,
   Badge,
@@ -26,6 +27,7 @@ export function HostProfileView({
   viewerMode: 'guest' | 'host';
 }) {
   const {
+    appMode,
     apartments,
     reviews,
     currentUser,
@@ -37,6 +39,46 @@ export function HostProfileView({
     logout,
   } = useAppState();
 
+  const [liveHostData, setLiveHostData] = useState<{
+    name?: string;
+    businessName?: string;
+    bio?: string;
+    address?: string;
+    avatarUrl?: string;
+    rating?: number;
+    reviewCount?: number;
+    responseRate?: number;
+    joinedYear?: number;
+    reviews?: Array<Record<string, any>>;
+  } | null>(null);
+
+  useEffect(() => {
+    if (appMode !== 'live' || !/^[a-f\d]{24}$/i.test(hostId)) return;
+    let active = true;
+    void roamverlyApi
+      .getHostPublicProfile(hostId)
+      .then((res) => {
+        if (!active || !res.data?.hostProfile) return;
+        const hp = res.data.hostProfile;
+        setLiveHostData({
+          name: hp.userId?.name,
+          businessName: hp.businessName,
+          bio: hp.bio,
+          address: hp.address,
+          avatarUrl: hp.userId?.avatarUrl,
+          rating: hp.rating,
+          reviewCount: hp.reviewCount,
+          responseRate: hp.responseRate,
+          joinedYear: hp.joinedYear,
+          reviews: Array.isArray(res.data?.reviews) ? res.data.reviews : [],
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [appMode, hostId]);
+
   const hostListings = apartments.filter(
     (a) => a.hostId === hostId && (viewerMode === 'host' || a.status === 'published')
   );
@@ -44,13 +86,12 @@ export function HostProfileView({
   const isMyHostProfile = currentUser?.hostProfile?.id === hostId;
 
   const hostName = isMyHostProfile
-    ? currentUser?.name || sampleApt?.hostName || 'Bistro & Bed Owner'
-    : sampleApt?.hostName || 'Bistro & Bed Owner';
+    ? currentUser?.name || liveHostData?.name || sampleApt?.hostName || 'Bistro & Bed Owner'
+    : liveHostData?.name || sampleApt?.hostName || 'Bistro & Bed Owner';
   const businessName = isMyHostProfile
-    ? currentUser?.hostProfile?.businessName || `${hostName} Residences`
-    : sampleApt?.buildingName
-    ? `${hostName} • ${sampleApt.buildingName}`
-    : `${hostName} Residences`;
+    ? currentUser?.hostProfile?.businessName || liveHostData?.businessName || `${hostName} Residences`
+    : liveHostData?.businessName ||
+      (sampleApt?.buildingName ? `${hostName} • ${sampleApt.buildingName}` : `${hostName} Residences`);
   const initials = isMyHostProfile
     ? currentUser?.initials || 'RO'
     : sampleApt?.hostInitials ||
@@ -63,25 +104,40 @@ export function HostProfileView({
   const hostBio = isMyHostProfile
     ? currentUser?.hostProfile?.bio ||
       'Verified Bistro & Bed Owner offering spotless serviced apartments, fast fiber Wi-Fi, and reliable self check-in.'
-    : 'Verified Bistro & Bed Owner committed to spotless residences, fast fiber Wi-Fi, and responsive guest care.';
+    : liveHostData?.bio ||
+      'Verified Bistro & Bed Owner committed to spotless residences, fast fiber Wi-Fi, and responsive guest care.';
   const hostAddress = isMyHostProfile
     ? currentUser?.hostProfile?.address || currentUser?.city || 'India'
-    : sampleApt
-    ? `${sampleApt.neighborhood}, ${sampleApt.city}`
-    : 'India';
+    : liveHostData?.address ||
+      (sampleApt ? `${sampleApt.neighborhood}, ${sampleApt.city}` : 'India');
 
   const hostAptIds = new Set(hostListings.map((a) => a.id));
-  const hostReviews = reviews.filter((r) => hostAptIds.has(r.apartmentId) && !r.hiddenByAdmin);
+  const localHostReviews = reviews.filter((r) => hostAptIds.has(r.apartmentId) && !r.hiddenByAdmin);
+  const hostReviews =
+    localHostReviews.length > 0
+      ? localHostReviews
+      : (liveHostData?.reviews || []).map((r) => ({
+          id: String(r._id),
+          apartmentId: String(r.apartmentId),
+          bookingId: String(r.bookingId),
+          guestId: String(r.guestUserId),
+          guestName: r.guestName || 'Guest',
+          guestInitials: String(r.guestName || 'G').slice(0, 2).toUpperCase(),
+          rating: Number(r.rating || 5),
+          comment: r.comment || '',
+          createdAt: r.createdAt ? String(r.createdAt).slice(0, 10) : '',
+          hostReply: r.hostReply,
+        }));
   const avgRating =
     hostReviews.length > 0
       ? (hostReviews.reduce((s, r) => s + r.rating, 0) / hostReviews.length).toFixed(2)
-      : (sampleApt?.hostRating || currentUser?.hostProfile?.rating || 4.9).toFixed(2);
+      : (liveHostData?.rating || sampleApt?.hostRating || currentUser?.hostProfile?.rating || 4.9).toFixed(2);
   const responseRate = isMyHostProfile
     ? currentUser?.hostProfile?.responseRate || 98
-    : 98;
+    : liveHostData?.responseRate || 98;
   const joinedYear = isMyHostProfile
     ? currentUser?.hostProfile?.joinedYear || 2024
-    : 2024;
+    : liveHostData?.joinedYear || 2024;
 
   return (
     <ScreenWrapper padded={false}>
@@ -186,11 +242,11 @@ export function HostProfileView({
               title={`Message ${hostName}`}
               variant="gold"
               icon="chatbubble-outline"
-              onPress={() => {
+              onPress={async () => {
                 if (!requireAccountForActivity('message the property owner', `/(guest)/host/${hostId}`)) {
                   return;
                 }
-                const cid = startConversationWithHost(sampleApt.id);
+                const cid = await startConversationWithHost(sampleApt.id);
                 router.push({ pathname: '/(guest)/chat/[id]', params: { id: cid } });
               }}
               style={{ marginTop: 12 }}

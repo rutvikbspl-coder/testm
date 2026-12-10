@@ -72,6 +72,9 @@ export interface IBooking extends Document {
   cancellationPolicySnapshot: CancellationPolicy;
   checkInVerifiedAt?: Date;
   checkOutVerifiedAt?: Date;
+  checkInSource?: 'host_verify' | 'guest_self' | 'auto_schedule';
+  checkOutSource?: 'host_verify' | 'guest_self' | 'auto_schedule';
+  arrivalPhotoUrl?: string;
   settlementEligibleAt?: Date;
   settledAt?: Date;
   statusHistory: Array<{
@@ -162,6 +165,9 @@ const BookingSchema = new Schema<IBooking>(
     },
     checkInVerifiedAt: { type: Date },
     checkOutVerifiedAt: { type: Date },
+    checkInSource: { type: String, enum: ['host_verify', 'guest_self', 'auto_schedule'] },
+    checkOutSource: { type: String, enum: ['host_verify', 'guest_self', 'auto_schedule'] },
+    arrivalPhotoUrl: { type: String },
     settlementEligibleAt: { type: Date, index: true },
     settledAt: { type: Date },
     statusHistory: [

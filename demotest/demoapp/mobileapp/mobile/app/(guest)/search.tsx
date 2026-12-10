@@ -95,12 +95,18 @@ export default function GuestSearchScreen() {
         void refreshLiveApartments({
           q: clean || undefined,
           city: selectedCity !== 'All' ? selectedCity : undefined,
+          guests: adults + children,
+          rooms,
+          maxPricePaise: maxPriceInr < 100000 ? maxPriceInr * 100 : undefined,
+          instantBook: instantOnly || undefined,
+          checkInDate: isValidIsoDateRange(checkInDate, checkOutDate) ? checkInDate : undefined,
+          checkOutDate: isValidIsoDateRange(checkInDate, checkOutDate) ? checkOutDate : undefined,
         });
       }
       setIsSearching(false);
     }, 220);
     return () => clearTimeout(timer);
-  }, [cityQuery, selectedCity, appMode]);
+  }, [cityQuery, selectedCity, adults, children, rooms, maxPriceInr, instantOnly, checkInDate, checkOutDate, appMode]);
 
   useEffect(() => {
     if (!debouncedQuery) return;

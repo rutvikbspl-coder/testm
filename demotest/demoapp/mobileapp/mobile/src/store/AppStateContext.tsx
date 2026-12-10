@@ -117,7 +117,22 @@ interface AppStateContextValue {
   isLoadingApartments: boolean;
   isAuthHydrating: boolean;
   liveApiConnected: boolean;
-  refreshLiveApartments: (params?: { city?: string; category?: string; q?: string }) => Promise<void>;
+  refreshLiveApartments: (params?: {
+    city?: string;
+    category?: string;
+    q?: string;
+    guests?: number;
+    rooms?: number;
+    maxPricePaise?: number;
+    instantBook?: boolean;
+    checkInDate?: string;
+    checkOutDate?: string;
+  }) => Promise<void>;
+  fetchApartmentDetailsLive: (apartmentId: string) => Promise<void>;
+  fetchConversationMessagesLive: (
+    conversationId: string
+  ) => Promise<{ canViewPhone: boolean; counterpartyPhone?: string } | null>;
+  deleteAccountLive: () => Promise<void>;
   requireAccountForActivity: (actionLabel?: string, redirectPath?: string) => boolean;
   syncLiveData: (roleOverride?: UserRole) => Promise<void>;
   requestOtpLive: (email: string) => Promise<{ devOtpHint?: string; accountExists?: boolean }>;
@@ -182,7 +197,7 @@ interface AppStateContextValue {
       kycVerification?: KycVerificationInfo;
       firstListing?: Partial<ApartmentListing> & { unitCount?: number };
     }
-  ) => void;
+  ) => Promise<boolean>;
   updateProfile: (patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'avatarUrl' | 'marketingOptIn' | 'pushOptIn' | 'kycVerification'>>) => void;
   updateHostProfile: (patch: Partial<Pick<HostProfile, 'businessName' | 'bio' | 'address' | 'payoutBankLabel'>>) => void;
 
@@ -206,24 +221,24 @@ interface AppStateContextValue {
     method: 'UPI' | 'Card' | 'NetBanking',
     outcome: 'captured' | 'pending' | 'failed'
   ) => void;
-  requestGuestBookingChange: (bookingId: string, newCheckIn: string, newCheckOut: string, adults: number) => void;
+  requestGuestBookingChange: (bookingId: string, newCheckIn: string, newCheckOut: string, adults: number) => Promise<void> | void;
   getCancelRefundPreviewPaise: (bookingId: string) => number;
-  cancelGuestBooking: (bookingId: string) => void;
+  cancelGuestBooking: (bookingId: string) => Promise<void> | void;
   submitGuestReview: (
     bookingId: string,
     rating: number,
     comment: string,
     categories?: ReviewCategoryRatings,
     photos?: string[]
-  ) => void;
+  ) => Promise<void> | void;
   editGuestReview: (
     reviewId: string,
     rating: number,
     comment: string,
     categories?: ReviewCategoryRatings,
     photos?: string[]
-  ) => void;
-  deleteGuestReview: (reviewId: string) => void;
+  ) => Promise<void> | void;
+  deleteGuestReview: (reviewId: string) => Promise<void> | void;
   attachGuestBookingPhoto: (bookingId: string, photoUrl: string) => void;
 
   // Host interactions
@@ -349,8 +364,8 @@ interface AppStateContextValue {
     attachmentLabel?: string,
     explicitRole?: 'guest' | 'host'
   ) => { ok: boolean; error?: string };
-  startConversationWithHost: (apartmentId: string) => string;
-  startConversationForBooking: (bookingId: string) => string;
+  startConversationWithHost: (apartmentId: string) => Promise<string>;
+  startConversationForBooking: (bookingId: string) => Promise<string>;
   markConversationRead: (conversationId: string, explicitRole?: 'guest' | 'host') => void;
   markNotificationRead: (notificationId: string) => void;
   markAllNotificationsRead: (role: 'guest' | 'host') => void;
@@ -378,10 +393,18 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [payments, setPayments] = useState<PaymentTransaction[]>(
     process.env.EXPO_PUBLIC_APP_MODE === 'demo' ? INITIAL_PAYMENTS : []
   );
-  const [reviews, setReviews] = useState<ReviewItem[]>(INITIAL_REVIEWS);
-  const [conversations, setConversations] = useState<ConversationThread[]>(INITIAL_CONVERSATIONS);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
-  const [collections, setCollections] = useState<SavedCollection[]>(INITIAL_COLLECTIONS);
+  const [reviews, setReviews] = useState<ReviewItem[]>(
+    process.env.EXPO_PUBLIC_APP_MODE === 'demo' ? INITIAL_REVIEWS : []
+  );
+  const [conversations, setConversations] = useState<ConversationThread[]>(
+    process.env.EXPO_PUBLIC_APP_MODE === 'demo' ? INITIAL_CONVERSATIONS : []
+  );
+  const [notifications, setNotifications] = useState<NotificationItem[]>(
+    process.env.EXPO_PUBLIC_APP_MODE === 'demo' ? INITIAL_NOTIFICATIONS : []
+  );
+  const [collections, setCollections] = useState<SavedCollection[]>(
+    process.env.EXPO_PUBLIC_APP_MODE === 'demo' ? INITIAL_COLLECTIONS : []
+  );
   const [savedIds, setSavedIds] = useState<string[]>(
     process.env.EXPO_PUBLIC_APP_MODE === 'demo' ? ['apt_01', 'apt_03', 'apt_06'] : []
   );
@@ -410,6 +433,52 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       .map((part: string) => part[0]?.toUpperCase() || '')
       .join('') || 'BB';
     const inferred = inferCoordinatesFromAddress(a.address, a.neighborhood, a.city);
+
+    const rawAvail: Array<Record<string, any>> = Array.isArray(a.availabilityDays)
+      ? a.availabilityDays
+      : [];
+    const unitAvailMap: Record<string, Record<string, { date: string; status: 'booked' | 'blocked'; note?: string }>> = {};
+    for (const day of rawAvail) {
+      const uid = String(day.unitId || '');
+      if (!uid || !day.date) continue;
+      if (!unitAvailMap[uid]) unitAvailMap[uid] = {};
+      unitAvailMap[uid][day.date] = {
+        date: day.date,
+        status: day.state === 'blocked' ? 'blocked' : 'booked',
+        note: day.note,
+      };
+    }
+
+    const units = (a.units || []).map((u: Record<string, any>) => ({
+      id: String(u._id),
+      apartmentId: String(a._id),
+      unitCode: u.unitCode,
+      floor: u.floor || '1st Floor',
+      unitLabel: u.unitLabel,
+      nightlyRatePaise: u.nightlyRatePaise,
+      photos: Array.isArray(u.photos) ? u.photos : undefined,
+      checkInGuide: u.checkInGuide,
+      calendarOverrides: unitAvailMap[String(u._id)] || {},
+      status: u.status || 'active',
+    }));
+
+    const calendarOverrides: Record<string, { date: string; status: 'booked' | 'blocked'; note?: string }> = {};
+    const activeUnits = units.filter((u: { status: string }) => u.status === 'active');
+    const allDates = Array.from(new Set(rawAvail.map((d) => String(d.date)).filter(Boolean)));
+    for (const d of allDates) {
+      const allActiveBusy =
+        activeUnits.length > 0 &&
+        activeUnits.every((u: { calendarOverrides?: Record<string, unknown> }) => Boolean(u.calendarOverrides?.[d]));
+      if (allActiveBusy) {
+        const sample = rawAvail.find((r) => String(r.date) === d);
+        calendarOverrides[d] = {
+          date: d,
+          status: sample?.state === 'blocked' ? 'blocked' : 'booked',
+          note: sample?.note,
+        };
+      }
+    }
+
     return {
       id: String(a._id),
       hostId: String(a.hostProfileId?._id || a.hostProfileId || 'host_01'),
@@ -462,14 +531,132 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       featured: Boolean(a.featured),
       offerBadge: a.offerBadge,
       status: a.status || 'published',
-      units: (a.units || []).map((u: Record<string, any>) => ({
-        id: String(u._id),
-        apartmentId: String(a._id),
-        unitCode: u.unitCode,
-        floor: u.floor || '1st Floor',
-        status: u.status || 'active',
-      })),
-      calendarOverrides: {},
+      units,
+      calendarOverrides,
+    };
+  };
+
+  const mapApiBookingToRecord = (
+    b: Record<string, any>,
+    aptFallback?: ApartmentListing
+  ): BookingRecord => {
+    const aptObj = typeof b.apartmentId === 'object' && b.apartmentId ? b.apartmentId : null;
+    const aptId = String(aptObj?._id || b.apartmentId);
+    const matchedApt = aptFallback || apartments.find((a) => a.id === aptId);
+    const guideCode = aptObj?.checkInGuide?.accessCode || matchedApt?.checkInGuide?.accessCode;
+    return {
+      id: String(b._id),
+      reference: b.reference,
+      apartmentId: aptId,
+      apartmentTitle: aptObj?.title || matchedApt?.title || 'Bistro & Bed Stay',
+      apartmentCity: aptObj?.city || matchedApt?.city || 'Bengaluru',
+      apartmentImage:
+        aptObj?.galleryImages?.[0] ||
+        matchedApt?.galleryImages?.[0] ||
+        'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=1000&q=80',
+      unitId: b.unitId ? String(b.unitId) : undefined,
+      unitCode: b.unitCode,
+      guestId: String(b.guestUserId?._id || b.guestUserId),
+      guestName: b.guestSnapshot?.name || currentUser?.name || 'Guest',
+      guestEmail: b.guestSnapshot?.email || currentUser?.email || '',
+      guestPhone: b.guestSnapshot?.phone || currentUser?.phone || '+91 98450 11223',
+      guestCity: currentUser?.city || 'Bengaluru',
+      guestKyc: currentUser?.kycVerification,
+      hostId: String(b.hostProfileId || matchedApt?.hostId || b.hostUserId),
+      hostName: matchedApt?.hostName || 'Verified Owner',
+      checkInDate: b.checkInDate,
+      checkOutDate: b.checkOutDate,
+      nights: b.nights || 1,
+      adults: b.adults || 1,
+      children: b.children || 0,
+      specialRequests: b.specialRequests,
+      promoCode: b.promoCode,
+      bookingMode: b.bookingMode || 'instant',
+      status: b.status,
+      paymentStatus: b.paymentStatus,
+      refundStatus: b.refundStatus || 'none',
+      settlementStatus: b.settlementStatus || 'held',
+      grossAmountPaise: b.grossAmountPaise,
+      nightlySubtotalPaise: b.nightlySubtotalPaise || b.grossAmountPaise,
+      cleaningFeePaise: b.cleaningFeePaise || 0,
+      discountPaise: b.discountPaise || 0,
+      guestServiceFeePaise: b.guestServiceFeePaise || 0,
+      commissionPaise: b.commissionPaise || 0,
+      gatewayFeePaise: b.gatewayFeePaise || 0,
+      hostPayablePaise: b.hostPayablePaise || 0,
+      refundAmountPaise: b.refundAmountPaise || 0,
+      cancellationPolicySnapshot: b.cancellationPolicySnapshot || 'Flexible',
+      roomAccessCode: b.paymentStatus === 'captured' ? guideCode || '4829#' : undefined,
+      keyShareStatus: b.paymentStatus === 'captured' ? 'unlocked' : 'locked',
+      checkInVerifiedAt: b.checkInVerifiedAt,
+      checkOutVerifiedAt: b.checkOutVerifiedAt,
+      checkInSource: b.checkInSource,
+      checkOutSource: b.checkOutSource,
+      arrivalPhotoUrl: b.arrivalPhotoUrl,
+      settlementEligibleAt: b.settlementEligibleAt,
+      settledAt: b.settledAt,
+      createdAt: b.createdAt,
+      reviewed: Boolean(b.reviewed),
+    };
+  };
+
+  const mapApiReviewToItem = (r: Record<string, any>): ReviewItem => {
+    const gName = r.guestName || 'Guest';
+    const gInitials = String(gName)
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((s: string) => s[0]?.toUpperCase() || '')
+      .join('') || 'G';
+    return {
+      id: String(r._id),
+      apartmentId: String(r.apartmentId),
+      bookingId: String(r.bookingId),
+      guestId: String(r.guestUserId),
+      guestName: gName,
+      guestInitials: gInitials,
+      rating: Number(r.rating || 5),
+      categories: r.categories,
+      comment: r.comment || '',
+      photos: Array.isArray(r.photos) ? r.photos : undefined,
+      hostReply: r.hostReply,
+      reported: Boolean(r.reported),
+      reportReason: r.reportReason,
+      createdAt: r.createdAt ? String(r.createdAt).slice(0, 10) : new Date().toISOString().slice(0, 10),
+      updatedAt: r.updatedAt && r.updatedAt !== r.createdAt ? String(r.updatedAt).slice(0, 10) : undefined,
+    };
+  };
+
+  const mapApiConversationToThread = (c: Record<string, any>): ConversationThread => {
+    const aptObj = typeof c.apartmentId === 'object' && c.apartmentId ? c.apartmentId : null;
+    const guestObj = typeof c.guestUserId === 'object' && c.guestUserId ? c.guestUserId : null;
+    const hostObj = typeof c.hostUserId === 'object' && c.hostUserId ? c.hostUserId : null;
+    const gName = guestObj?.name || currentUser?.name || 'Guest';
+    const hName = hostObj?.name || 'Property Owner';
+    return {
+      id: String(c._id),
+      bookingReference: c.bookingReference,
+      apartmentId: String(aptObj?._id || c.apartmentId),
+      apartmentTitle: aptObj?.title || 'Bistro & Bed Stay',
+      guestId: String(guestObj?._id || c.guestUserId),
+      guestName: gName,
+      hostId: String(hostObj?._id || c.hostUserId),
+      hostName: hName,
+      unreadForGuest: Number(c.unreadForGuest || 0),
+      unreadForHost: Number(c.unreadForHost || 0),
+      lastMessageAt: c.lastMessageAt || new Date().toISOString(),
+      messages: Array.isArray(c.messages)
+        ? c.messages.map((m: Record<string, any>) => ({
+            id: String(m._id),
+            conversationId: String(m.conversationId || c._id),
+            senderRole: m.senderRole || 'guest',
+            senderName: m.senderRole === 'host' ? hName : gName,
+            text: m.text || '',
+            attachmentLabel: m.attachmentUrl,
+            createdAt: m.createdAt || new Date().toISOString(),
+            read: Boolean(m.read),
+          }))
+        : [],
     };
   };
 
@@ -582,6 +769,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     city?: string;
     category?: string;
     q?: string;
+    guests?: number;
+    rooms?: number;
+    maxPricePaise?: number;
+    instantBook?: boolean;
+    checkInDate?: string;
+    checkOutDate?: string;
   }) => {
     if (appMode !== 'live') {
       setApartments(INITIAL_APARTMENTS);
@@ -590,12 +783,28 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
     setIsLoadingApartments(true);
     try {
-      const hasFilters = Boolean(params?.city || params?.category || params?.q);
+      const hasFilters = Boolean(
+        params?.city ||
+          params?.category ||
+          params?.q ||
+          params?.guests ||
+          params?.rooms ||
+          params?.maxPricePaise ||
+          params?.instantBook ||
+          (params?.checkInDate && params?.checkOutDate)
+      );
       const aptRes = hasFilters
         ? await roamverlyApi.searchApartments({
             ...(params?.city ? { city: params.city } : {}),
             ...(params?.category ? { category: params.category } : {}),
             ...(params?.q ? { q: params.q } : {}),
+            ...(params?.guests ? { guests: params.guests } : {}),
+            ...(params?.rooms ? { rooms: params.rooms } : {}),
+            ...(params?.maxPricePaise ? { maxPricePaise: params.maxPricePaise } : {}),
+            ...(params?.instantBook ? { instantBook: true } : {}),
+            ...(params?.checkInDate && params?.checkOutDate
+              ? { checkInDate: params.checkInDate, checkOutDate: params.checkOutDate }
+              : {}),
           })
         : await roamverlyApi.getApartments();
       const apiApartments = aptRes.data?.items || [];
@@ -609,6 +818,51 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const fetchApartmentDetailsLive = async (apartmentId: string) => {
+    if (appMode !== 'live' || !/^[a-f\d]{24}$/i.test(apartmentId)) return;
+    try {
+      const { data } = await roamverlyApi.getApartmentDetails(apartmentId);
+      if (data?.apartment) {
+        const mappedApt = mapApiApartmentToListing(data.apartment);
+        setApartments((prev) => {
+          const exists = prev.some((a) => a.id === mappedApt.id);
+          return exists ? prev.map((a) => (a.id === mappedApt.id ? mappedApt : a)) : [mappedApt, ...prev];
+        });
+      }
+      if (Array.isArray(data?.reviews)) {
+        const mappedReviews = data.reviews.map(mapApiReviewToItem);
+        setReviews((prev) => {
+          const other = prev.filter((r) => r.apartmentId !== apartmentId);
+          return [...mappedReviews, ...other];
+        });
+      }
+    } catch {
+      // Ignore if offline or deleted
+    }
+  };
+
+  const fetchConversationMessagesLive = async (
+    conversationId: string
+  ): Promise<{ canViewPhone: boolean; counterpartyPhone?: string } | null> => {
+    if (appMode !== 'live' || !/^[a-f\d]{24}$/i.test(conversationId)) return null;
+    try {
+      const { data } = await roamverlyApi.getMessages(conversationId);
+      if (data?.conversation && Array.isArray(data?.messages)) {
+        const mapped = mapApiConversationToThread({
+          ...data.conversation,
+          messages: data.messages,
+        });
+        setConversations((prev) => {
+          const exists = prev.some((c) => c.id === mapped.id);
+          return exists ? prev.map((c) => (c.id === mapped.id ? mapped : c)) : [mapped, ...prev];
+        });
+      }
+      return data?.privacy || null;
+    } catch {
+      return null;
+    }
+  };
+
   const syncLiveData = async (roleOverride?: UserRole) => {
     const role = roleOverride || activeRole;
     try {
@@ -617,12 +871,24 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       const token = await getStoredAccessToken();
       if (!token) return;
 
-      const [wishlistRes, notifRes] = await Promise.all([
+      const [wishlistRes, notifRes, convRes] = await Promise.all([
         roamverlyApi.getWishlists().catch(() => null),
         roamverlyApi.getNotifications().catch(() => null),
+        roamverlyApi.getConversations().catch(() => null),
       ]);
       if (wishlistRes?.data?.savedApartmentIds) {
         setSavedIds(wishlistRes.data.savedApartmentIds.map((id: unknown) => String(id)));
+      }
+      if (Array.isArray(wishlistRes?.data?.collections)) {
+        setCollections(
+          wishlistRes.data.collections.map((c: Record<string, any>) => ({
+            id: String(c._id || c.name),
+            name: String(c.name || 'Saved'),
+            apartmentIds: Array.isArray(c.apartmentIds)
+              ? c.apartmentIds.map((id: unknown) => String(id))
+              : [],
+          }))
+        );
       }
       if (Array.isArray(notifRes?.data?.items)) {
         setNotifications(
@@ -638,62 +904,22 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           }))
         );
       }
+      if (Array.isArray(convRes?.data?.items)) {
+        setConversations(convRes.data.items.map(mapApiConversationToThread));
+      }
 
       if (role === 'guest') {
-        const [bkgRes, payHistRes] = await Promise.all([
+        const [bkgRes, payHistRes, myRevRes] = await Promise.all([
           roamverlyApi.getGuestBookings().catch(() => null),
           roamverlyApi.getGuestPaymentsHistory().catch(() => null),
+          roamverlyApi.getMyReviews().catch(() => null),
         ]);
-        const apiBookings = bkgRes?.data?.items || [];
-        if (apiBookings.length > 0) {
-          setBookings(
-            apiBookings.map((b: Record<string, any>) => ({
-              id: String(b._id),
-              reference: b.reference,
-              apartmentId: String(b.apartmentId?._id || b.apartmentId),
-              apartmentTitle: b.apartmentId?.title || 'Bistro & Bed Stay',
-              apartmentCity: b.apartmentId?.city || 'Bengaluru',
-              apartmentImage:
-                b.apartmentId?.galleryImages?.[0] ||
-                'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=1000&q=80',
-              unitId: b.unitId ? String(b.unitId) : undefined,
-              unitCode: b.unitCode,
-              guestId: String(b.guestUserId),
-              guestName: b.guestSnapshot?.name || currentUser?.name || 'Guest',
-              guestEmail: b.guestSnapshot?.email || currentUser?.email || '',
-              guestPhone: b.guestSnapshot?.phone || currentUser?.phone || '+91 98450 11223',
-              hostId: String(b.hostUserId),
-              hostName: 'Verified Owner',
-              checkInDate: b.checkInDate,
-              checkOutDate: b.checkOutDate,
-              nights: b.nights || 1,
-              adults: b.adults || 1,
-              children: b.children || 0,
-              specialRequests: b.specialRequests,
-              bookingMode: b.bookingMode || 'instant',
-              status: b.status,
-              paymentStatus: b.paymentStatus,
-              refundStatus: b.refundStatus || 'none',
-              settlementStatus: b.settlementStatus || 'held',
-              grossAmountPaise: b.grossAmountPaise,
-              nightlySubtotalPaise: b.nightlySubtotalPaise || b.grossAmountPaise,
-              cleaningFeePaise: b.cleaningFeePaise || 0,
-              discountPaise: b.discountPaise || 0,
-              guestServiceFeePaise: 0,
-              commissionPaise: b.commissionPaise || 0,
-              gatewayFeePaise: b.gatewayFeePaise || 0,
-              hostPayablePaise: b.hostPayablePaise || 0,
-              refundAmountPaise: b.refundAmountPaise || 0,
-              cancellationPolicySnapshot: b.cancellationPolicySnapshot || 'Flexible',
-              createdAt: b.createdAt,
-              reviewed: Boolean(b.reviewed),
-            }))
-          );
+        if (Array.isArray(bkgRes?.data?.items)) {
+          setBookings(bkgRes.data.items.map((b: Record<string, any>) => mapApiBookingToRecord(b)));
         }
-        const apiPays = payHistRes?.data?.items || [];
-        if (apiPays.length > 0) {
+        if (Array.isArray(payHistRes?.data?.items)) {
           setPayments(
-            apiPays.map((p: Record<string, any>) => ({
+            payHistRes.data.items.map((p: Record<string, any>) => ({
               id: String(p._id),
               bookingId: String(p.bookingId),
               bookingReference: p.bookingReference,
@@ -714,10 +940,18 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
                 p.settlementStatus === 'settled' ? 'Settled' : 'Held • Checkout + 8h',
               providerOrderId: p.providerOrderId,
               providerPaymentId: p.providerPaymentId || '',
+              providerRefundId: p.providerRefundId,
               createdAt: p.createdAt,
               isDemo: Boolean(p.isDemo),
             }))
           );
+        }
+        if (Array.isArray(myRevRes?.data?.items)) {
+          const myReviews = myRevRes.data.items.map(mapApiReviewToItem);
+          setReviews((prev) => {
+            const myIds = new Set(myReviews.map((r: ReviewItem) => r.id));
+            return [...myReviews, ...prev.filter((r) => !myIds.has(r.id))];
+          });
         }
       }
 
@@ -858,26 +1092,29 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
               initials,
               roles: u.roles || ['guest'],
               isDemo: false,
-              marketingOptIn: true,
-              pushOptIn: true,
+              marketingOptIn: u.marketingOptIn ?? true,
+              pushOptIn: u.pushOptIn ?? true,
               kycVerification: u.kycVerification,
-              hostProfile: data?.hostProfile
-                ? {
-                    id: String(data.hostProfile._id || data.hostProfile.id),
-                    businessName: data.hostProfile.businessName,
-                    bio: data.hostProfile.bio || '',
-                    address: data.hostProfile.address,
-                    contactPhone: data.hostProfile.contactPhone,
-                    contactEmail: u.email,
-                    verificationStatus: data.hostProfile.verificationStatus || 'verified',
-                    payoutBankLabel: data.hostProfile.payoutBankLabel || '',
-                    routeAccountId: data.hostProfile.routeAccountId || '',
-                    payoutReady: Boolean(data.hostProfile.payoutReady),
-                    rating: data.hostProfile.rating || 4.9,
-                    reviewCount: data.hostProfile.reviewCount || 0,
-                    responseRate: 98,
-                    joinedYear: 2026,
-                  }
+              hostProfile: (data?.hostProfile || u.hostProfile)
+                ? (() => {
+                    const hp = data?.hostProfile || u.hostProfile;
+                    return {
+                      id: String(hp._id || hp.id),
+                      businessName: hp.businessName,
+                      bio: hp.bio || '',
+                      address: hp.address,
+                      contactPhone: hp.contactPhone,
+                      contactEmail: u.email,
+                      verificationStatus: hp.verificationStatus || 'verified',
+                      payoutBankLabel: hp.payoutBankLabel || '',
+                      routeAccountId: hp.routeAccountId || '',
+                      payoutReady: Boolean(hp.payoutReady),
+                      rating: hp.rating || 4.9,
+                      reviewCount: hp.reviewCount || 0,
+                      responseRate: hp.responseRate || 98,
+                      joinedYear: hp.joinedYear || 2026,
+                    };
+                  })()
                 : undefined,
             });
             const restoredRole: UserRole = u.roles?.includes('admin')
@@ -946,8 +1183,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       initials,
       roles: u.roles || ['guest'],
       isDemo: false,
-      marketingOptIn: true,
-      pushOptIn: true,
+      marketingOptIn: u.marketingOptIn ?? true,
+      pushOptIn: u.pushOptIn ?? true,
       kycVerification: u.kycVerification || extra?.kycVerification,
       hostProfile: u.hostProfile
         ? {
@@ -1089,9 +1326,24 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       void roamverlyApi.logoutSession().catch(() => undefined);
       void clearAuthTokens();
       disconnectRoamverlySocket();
+      setBookings([]);
+      setPayments([]);
+      setSavedIds([]);
+      setReviews([]);
+      setConversations([]);
+      setNotifications([]);
+      setCollections([]);
     }
     setCurrentUser(null);
     setActiveRole('guest');
+  };
+
+  const deleteAccountLive = async () => {
+    if (appMode === 'live' && !currentUser?.isDemo) {
+      await roamverlyApi.deleteMe();
+    }
+    logout();
+    showToast('Account Deleted', 'Your account has been deactivated.', 'info');
   };
 
   const resetDemoData = () => {
@@ -1124,7 +1376,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const becomeHost = (
+  const becomeHost = async (
     businessName: string,
     address: string,
     payoutBankLabel: string,
@@ -1135,11 +1387,140 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       kycVerification?: KycVerificationInfo;
       firstListing?: Partial<ApartmentListing> & { unitCount?: number };
     }
-  ) => {
+  ): Promise<boolean> => {
     const resolvedHostId = currentUser?.hostProfile?.id || `host_${currentUser?.id || Date.now()}`;
     const resolvedHostName = currentUser?.name || 'Bistro & Bed Owner';
     const resolvedInitials = currentUser?.initials || 'BB';
     const resolvedPhone = options?.contactPhone?.trim() || currentUser?.phone || '+91 98450 11223';
+
+    if (appMode === 'live' && !currentUser?.isDemo) {
+      try {
+        if (options?.kycVerification) {
+          await roamverlyApi.updateMe({ kycVerification: options.kycVerification });
+        }
+        const onboardRes = await roamverlyApi.hostOnboarding({
+          businessName: businessName.trim(),
+          address: address.trim(),
+          contactPhone: resolvedPhone,
+          bio: options?.bio?.trim() || '',
+          routeAccountId: `acc_route_live_${kyc?.accountNumberMasked?.slice(-4) || '4821'}`,
+          payoutBankLabel: payoutBankLabel.trim(),
+          panNumber: kyc?.panNumber,
+          aadhaarLast4: kyc?.aadhaarLast4,
+          propertyDocName: kyc?.propertyDocName,
+          gstin: kyc?.gstin,
+          ifscCode: kyc?.ifscCode,
+          accountNumberMasked: kyc?.accountNumberMasked,
+        });
+        if (onboardRes.data?.accessToken) {
+          await saveAuthTokens(onboardRes.data.accessToken);
+        }
+        const hp = onboardRes.data?.hostProfile;
+        setCurrentUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                roles: Array.from(new Set([...prev.roles, 'host'])),
+                kycVerification: options?.kycVerification || prev.kycVerification,
+                hostProfile: hp
+                  ? {
+                      id: String(hp._id || hp.id),
+                      businessName: hp.businessName,
+                      bio: hp.bio || '',
+                      address: hp.address,
+                      contactPhone: hp.contactPhone,
+                      contactEmail: prev.email,
+                      verificationStatus: hp.verificationStatus || 'verified',
+                      payoutBankLabel: hp.payoutBankLabel || payoutBankLabel.trim(),
+                      routeAccountId: hp.routeAccountId || '',
+                      payoutReady: Boolean(hp.payoutReady),
+                      panNumber: hp.panNumber || kyc?.panNumber,
+                      aadhaarLast4: hp.aadhaarLast4 || kyc?.aadhaarLast4,
+                      propertyDocName: hp.propertyDocName || kyc?.propertyDocName,
+                      gstin: hp.gstin || kyc?.gstin,
+                      ifscCode: hp.ifscCode || kyc?.ifscCode,
+                      accountNumberMasked: hp.accountNumberMasked || kyc?.accountNumberMasked,
+                      rating: hp.rating || 5.0,
+                      reviewCount: hp.reviewCount || 0,
+                      responseRate: hp.responseRate || 100,
+                      joinedYear: hp.joinedYear || 2026,
+                    }
+                  : prev.hostProfile,
+              }
+            : prev
+        );
+
+        if (options?.firstListing) {
+          const l = options.firstListing;
+          const unitCount = Math.max(1, Math.min(12, l.unitCount || 1));
+          const building = l.buildingName?.trim() || businessName.trim() || 'Bistro & Bed Suites';
+          const unitCodes = Array.from({ length: unitCount }, (_, idx) => `${building} • ${101 + idx}`);
+          const createdRes = await roamverlyApi.createHostApartment({
+            title: l.title?.trim() || `${businessName.trim() || resolvedHostName} Suite`,
+            subtitle:
+              l.subtitle?.trim() || `${l.category || 'Serviced Loft'} in ${l.neighborhood || l.city || 'Bengaluru'}`,
+            category: l.category || 'Serviced Loft',
+            city: l.city?.trim() || 'Bengaluru',
+            neighborhood: l.neighborhood?.trim() || 'Central',
+            address: l.address?.trim() || address.trim(),
+            buildingName: building,
+            unitCategoryLabel: l.unitCategoryLabel?.trim() || 'Serviced Apartment',
+            nightlyRatePaise: l.nightlyRatePaise || 450000,
+            weekendRatePaise: l.weekendRatePaise || 520000,
+            cleaningFeePaise: l.cleaningFeePaise ?? 50000,
+            securityDepositPaise: l.securityDepositPaise ?? 0,
+            longStayDiscountPct: l.longStayDiscountPct ?? 10,
+            minNights: l.minNights || 1,
+            maxNights: l.maxNights || 30,
+            maxGuests: l.maxGuests || 2,
+            bedrooms: l.bedrooms || 1,
+            bathrooms: l.bathrooms || 1,
+            rooms: l.rooms || (l.bedrooms || 1) + 1,
+            instantBook: l.instantBook ?? true,
+            cancellationPolicy: l.cancellationPolicy || 'Flexible',
+            checkInTime: l.checkInTime || '14:00',
+            checkOutTime: l.checkOutTime || '11:00',
+            description:
+              l.description?.trim() ||
+              'Verified Bistro & Bed apartment with high-speed Wi-Fi, curated essentials, and keyless check-in.',
+            amenities:
+              l.amenities && l.amenities.length > 0
+                ? l.amenities
+                : ['300 Mbps Fiber Wi-Fi', 'Air Conditioning', 'Full Kitchen', 'Smart Keyless Lock'],
+            houseRules:
+              l.houseRules && l.houseRules.length > 0
+                ? l.houseRules
+                : ['No smoking indoors', 'Quiet hours after 22:30'],
+            checkInGuide: l.checkInGuide,
+            galleryImages:
+              l.galleryImages && l.galleryImages.length > 0
+                ? l.galleryImages
+                : ['https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=1000&q=80'],
+            unitCodes,
+          });
+          const createdId = createdRes.data?.apartment?._id;
+          if (createdId && l.status === 'published') {
+            await roamverlyApi.updateHostApartmentStatus(String(createdId), 'published');
+          }
+        }
+
+        await syncLiveData('host');
+        setActiveRole('host');
+        showToast(
+          'Owner Account Activated',
+          options?.firstListing
+            ? `Welcome Owner! "${options.firstListing.title || businessName}" saved to MongoDB.`
+            : 'Your KYC, property docs & payout bank are now active.',
+          'success',
+          '/(host)/dashboard'
+        );
+        return true;
+      } catch (err: any) {
+        const msg = err?.response?.data?.error?.message || 'Unable to complete live owner onboarding.';
+        showToast('Onboarding Failed', msg, 'danger');
+        return false;
+      }
+    }
 
     setCurrentUser((prev) => {
       if (!prev) return prev;
@@ -1254,19 +1635,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setApartments((prev) => [newApt, ...prev]);
     }
 
-    if (appMode === 'live') {
-      void roamverlyApi
-        .hostOnboarding({
-          businessName: businessName.trim(),
-          address: address.trim(),
-          contactPhone: resolvedPhone,
-          bio: options?.bio?.trim() || '',
-          routeAccountId: 'acc_route_live_pending',
-          payoutBankLabel: payoutBankLabel.trim(),
-        })
-        .catch(() => undefined);
-    }
-
     setActiveRole('host');
     showToast(
       'Owner Account Activated',
@@ -1276,13 +1644,25 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       'success',
       '/(host)/dashboard'
     );
+    return true;
   };
 
   const updateProfile = (
     patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'avatarUrl' | 'marketingOptIn' | 'pushOptIn' | 'kycVerification'>>
   ) => {
-    setCurrentUser((prev) => (prev ? { ...prev, ...patch } : prev));
-    if (appMode === 'live') {
+    setCurrentUser((prev) => {
+      if (!prev) return prev;
+      const nextName = patch.name !== undefined ? patch.name : prev.name;
+      const initials =
+        String(nextName || 'BB')
+          .split(' ')
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((s) => s[0]?.toUpperCase() || '')
+          .join('') || prev.initials;
+      return { ...prev, ...patch, initials };
+    });
+    if (appMode === 'live' && !currentUser?.isDemo) {
       void roamverlyApi.updateMe(patch).catch(() => undefined);
     }
     showToast('Profile Updated', 'Your personal preferences have been saved.', 'success');
@@ -1337,6 +1717,22 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       )
     );
     setSavedIds((prev) => (prev.includes(apartmentId) ? prev : [...prev, apartmentId]));
+    if (appMode === 'live' && !currentUser?.isDemo) {
+      void roamverlyApi
+        .toggleWishlistCollection(collectionId, apartmentId)
+        .then((res) => {
+          if (Array.isArray(res.data?.collections)) {
+            setCollections(
+              res.data.collections.map((c: Record<string, any>) => ({
+                id: String(c._id || c.name),
+                name: String(c.name),
+                apartmentIds: (c.apartmentIds || []).map(String),
+              }))
+            );
+          }
+        })
+        .catch(() => undefined);
+    }
   };
 
   const removeFromCollection = (collectionId: string, apartmentId: string) => {
@@ -1347,11 +1743,31 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           : c
       )
     );
+    if (appMode === 'live' && !currentUser?.isDemo) {
+      void roamverlyApi.toggleWishlistCollection(collectionId, apartmentId).catch(() => undefined);
+    }
   };
 
   const createCollection = (name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
+    if (appMode === 'live' && !currentUser?.isDemo) {
+      void roamverlyApi
+        .createWishlistCollection(trimmed)
+        .then((res) => {
+          if (Array.isArray(res.data?.collections)) {
+            setCollections(
+              res.data.collections.map((c: Record<string, any>) => ({
+                id: String(c._id || c.name),
+                name: String(c.name),
+                apartmentIds: (c.apartmentIds || []).map(String),
+              }))
+            );
+          }
+        })
+        .catch(() => undefined);
+      return;
+    }
     setCollections((prev) => [
       ...prev,
       { id: `col_${Date.now()}`, name: trimmed, apartmentIds: [] },
@@ -1470,8 +1886,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const createBookingLive = async (input: CreateBookingInput): Promise<BookingRecord> => {
     if (appMode === 'live' && !currentUser?.isDemo) {
+      const apt = apartments.find((a) => a.id === input.apartmentId) || apartments[0];
       try {
-        const apt = apartments.find((a) => a.id === input.apartmentId) || apartments[0];
         const { data } = await roamverlyApi.createBooking({
           apartmentId: input.apartmentId,
           checkInDate: input.checkInDate,
@@ -1484,49 +1900,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         });
         const b = data?.booking;
         if (b?._id) {
-          const mapped: BookingRecord = {
-            id: String(b._id),
-            reference: b.reference,
-            apartmentId: String(b.apartmentId),
-            apartmentTitle: apt.title,
-            apartmentCity: apt.city,
-            apartmentImage: apt.galleryImages[0],
-            unitId: b.unitId ? String(b.unitId) : input.unitId,
-            unitCode: b.unitCode,
-            guestId: String(b.guestUserId),
-            guestName: currentUser?.name || b.guestSnapshot?.name || 'Guest',
-            guestEmail: currentUser?.email || b.guestSnapshot?.email || '',
-            guestPhone: currentUser?.phone || b.guestSnapshot?.phone || '+91 98450 11223',
-            guestCity: currentUser?.city || 'Bengaluru',
-            guestKyc: currentUser?.kycVerification,
-            hostId: String(b.hostUserId),
-            hostName: apt.hostName,
-            checkInDate: b.checkInDate,
-            checkOutDate: b.checkOutDate,
-            nights: b.nights,
-            adults: b.adults,
-            children: b.children,
-            specialRequests: b.specialRequests,
-            promoCode: input.promoCode?.trim().toUpperCase() || undefined,
-            bookingMode: b.bookingMode || (apt.instantBook ? 'instant' : 'request'),
-            autoCheckInOut: apt.autoCheckInOut ?? true,
-            status: b.status,
-            paymentStatus: b.paymentStatus,
-            refundStatus: b.refundStatus || 'none',
-            settlementStatus: b.settlementStatus || 'held',
-            grossAmountPaise: b.grossAmountPaise,
-            nightlySubtotalPaise: b.nightlySubtotalPaise,
-            cleaningFeePaise: b.cleaningFeePaise || 0,
-            discountPaise: b.discountPaise || 0,
-            guestServiceFeePaise: 0,
-            commissionPaise: b.commissionPaise || 0,
-            gatewayFeePaise: b.gatewayFeePaise || 0,
-            hostPayablePaise: b.hostPayablePaise || 0,
-            refundAmountPaise: 0,
-            cancellationPolicySnapshot: b.cancellationPolicySnapshot || apt.cancellationPolicy,
-            createdAt: b.createdAt || new Date().toISOString(),
-            reviewed: false,
-          };
+          const mapped = mapApiBookingToRecord(b, apt);
           setBookings((prev) => [mapped, ...prev]);
           showToast(
             mapped.bookingMode === 'instant'
@@ -1537,8 +1911,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           );
           return mapped;
         }
-      } catch {
-        // Fallback cleanly to local booking if apartment is not in DB or user is offline
+      } catch (err: any) {
+        const apiMessage = err?.response?.data?.error?.message;
+        if (apiMessage) {
+          throw new Error(apiMessage);
+        }
+        throw err;
       }
     }
     return createBooking(input);
@@ -1570,6 +1948,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           method: params.method,
         });
       }
+      await syncLiveData('guest');
+      if (params.outcome === 'captured') {
+        showToast(
+          'Payment Confirmed • Admin Escrow',
+          'Payment captured on server and check-in guide unlocked.',
+          'success',
+          `/(guest)/booking/${params.bookingId}`
+        );
+      } else if (params.outcome === 'pending') {
+        showToast('Payment Pending', 'Awaiting gateway webhook confirmation.', 'warning');
+      } else {
+        showToast('Payment Failed', 'Please retry payment safely.', 'danger');
+      }
+      return;
     }
     simulateRazorpayPayment(params.bookingId, params.method, params.outcome);
   };
@@ -1722,12 +2114,28 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const requestGuestBookingChange = (
+  const requestGuestBookingChange = async (
     bookingId: string,
     newCheckIn: string,
     newCheckOut: string,
     adults: number
   ) => {
+    if (appMode === 'live' && !currentUser?.isDemo && /^[a-f\d]{24}$/i.test(bookingId)) {
+      try {
+        await roamverlyApi.changeGuestBookingDates(bookingId, {
+          checkInDate: newCheckIn,
+          checkOutDate: newCheckOut,
+          adults,
+        });
+        await syncLiveData('guest');
+        showToast('Stay Dates Updated', `Updated to ${newCheckIn} → ${newCheckOut}.`, 'success');
+        return;
+      } catch (err: any) {
+        const msg = err?.response?.data?.error?.message || 'Unable to change dates on server.';
+        showToast('Date Change Failed', msg, 'danger');
+        throw new Error(msg);
+      }
+    }
     const target = bookings.find((b) => b.id === bookingId);
     const apt = apartments.find((a) => a.id === target?.apartmentId);
     if (!target || !apt) return;
@@ -1816,7 +2224,27 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return 0;
   };
 
-  const cancelGuestBooking = (bookingId: string) => {
+  const cancelGuestBooking = async (bookingId: string) => {
+    if (appMode === 'live' && !currentUser?.isDemo && /^[a-f\d]{24}$/i.test(bookingId)) {
+      try {
+        const res = await roamverlyApi.cancelGuestBooking(bookingId);
+        const updated = res.data?.booking;
+        await syncLiveData('guest');
+        const refundPaise = Number(updated?.refundAmountPaise || 0);
+        showToast(
+          `Booking Cancelled • ${updated?.reference || ''}`,
+          refundPaise > 0
+            ? `Automatic refund ${formatInrFromPaise(refundPaise)} processed.`
+            : 'Inventory hold released.',
+          'warning'
+        );
+        return;
+      } catch (err: any) {
+        const msg = err?.response?.data?.error?.message || 'Unable to cancel booking.';
+        showToast('Cancellation Failed', msg, 'danger');
+        return;
+      }
+    }
     const target = bookings.find((b) => b.id === bookingId);
     if (!target) return;
     const isPaid = target.paymentStatus === 'captured';
@@ -1929,7 +2357,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const submitGuestReview = (
+  const submitGuestReview = async (
     bookingId: string,
     rating: number,
     comment: string,
@@ -1938,6 +2366,29 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   ) => {
     const target = bookings.find((b) => b.id === bookingId);
     if (!target) return;
+    if (appMode === 'live' && !currentUser?.isDemo && /^[a-f\d]{24}$/i.test(bookingId)) {
+      try {
+        const { data } = await roamverlyApi.submitReview({
+          bookingId,
+          rating,
+          comment: comment.trim(),
+          categories,
+          photos,
+        });
+        if (data?.review) {
+          const mapped = mapApiReviewToItem(data.review);
+          setReviews((prev) => [mapped, ...prev]);
+          setBookings((prev) => prev.map((b) => (b.id === bookingId ? { ...b, reviewed: true } : b)));
+          await fetchApartmentDetailsLive(target.apartmentId);
+          showToast('Review Submitted', `Thank you for rating ${target.apartmentTitle} (${rating}★).`, 'success');
+        }
+        return;
+      } catch (err: any) {
+        const msg = err?.response?.data?.error?.message || 'Unable to publish review.';
+        showToast('Review Error', msg, 'danger');
+        return;
+      }
+    }
     const newRev: ReviewItem = {
       id: `rev_${Date.now()}`,
       apartmentId: target.apartmentId,
@@ -1968,7 +2419,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     showToast('Review Submitted', `Thank you for rating ${target.apartmentTitle} (${rating}★).`, 'success');
   };
 
-  const editGuestReview = (
+  const editGuestReview = async (
     reviewId: string,
     rating: number,
     comment: string,
@@ -1977,6 +2428,26 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   ) => {
     const existing = reviews.find((r) => r.id === reviewId);
     if (!existing) return;
+    if (appMode === 'live' && !currentUser?.isDemo && /^[a-f\d]{24}$/i.test(reviewId)) {
+      try {
+        const { data } = await roamverlyApi.updateReview(reviewId, {
+          rating,
+          comment: comment.trim(),
+          categories,
+          photos,
+        });
+        if (data?.review) {
+          const mapped = mapApiReviewToItem(data.review);
+          setReviews((prev) => prev.map((r) => (r.id === reviewId ? mapped : r)));
+          await fetchApartmentDetailsLive(existing.apartmentId);
+          showToast('Review Updated', `Saved your ${rating}★ review edits.`, 'success');
+        }
+        return;
+      } catch (err: any) {
+        showToast('Update Failed', err?.response?.data?.error?.message || 'Unable to update review.', 'danger');
+        return;
+      }
+    }
     const today = new Date().toISOString().slice(0, 10);
     setReviews((prev) =>
       prev.map((r) =>
@@ -2002,12 +2473,32 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setBookings((prev) =>
       prev.map((b) => (b.id === bookingId ? { ...b, arrivalPhotoUrl: photoUrl } : b))
     );
+    if (appMode === 'live' && !currentUser?.isDemo && /^[a-f\d]{24}$/i.test(bookingId)) {
+      void roamverlyApi.attachBookingArrivalPhoto(bookingId, photoUrl).catch(() => undefined);
+    }
     showToast('Arrival Photo Attached', 'Uploaded stay photo saved to your booking.', 'success');
   };
 
-  const deleteGuestReview = (reviewId: string) => {
+  const deleteGuestReview = async (reviewId: string) => {
     const existing = reviews.find((r) => r.id === reviewId);
     if (!existing) return;
+    if (appMode === 'live' && !currentUser?.isDemo && /^[a-f\d]{24}$/i.test(reviewId)) {
+      try {
+        await roamverlyApi.deleteReview(reviewId);
+        setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+        if (existing.bookingId) {
+          setBookings((prev) =>
+            prev.map((b) => (b.id === existing.bookingId ? { ...b, reviewed: false } : b))
+          );
+        }
+        await fetchApartmentDetailsLive(existing.apartmentId);
+        showToast('Review Deleted', 'Removed review and recalculated listing rating.', 'info');
+        return;
+      } catch (err: any) {
+        showToast('Delete Failed', err?.response?.data?.error?.message || 'Unable to delete review.', 'danger');
+        return;
+      }
+    }
     setReviews((prev) => prev.filter((r) => r.id !== reviewId));
     if (existing.bookingId) {
       setBookings((prev) =>
@@ -2514,8 +3005,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     );
 
     const guideText = formatCheckInGuideText(apt, updatedBooking);
-    const convId = startConversationForBooking(bookingId);
-    sendMessage(convId, guideText, undefined, 'host');
+    void startConversationForBooking(bookingId).then((convId) =>
+      sendMessage(convId, guideText, undefined, 'host')
+    );
     setNotifications((prev) => [
       {
         id: `notif_${Date.now()}`,
@@ -2596,6 +3088,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     bookingId: string,
     source: 'host_manual' | 'guest_self' | 'auto_schedule' = 'host_manual'
   ) => {
+    if (
+      appMode === 'live' &&
+      !currentUser?.isDemo &&
+      /^[a-f\d]{24}$/i.test(bookingId) &&
+      source === 'guest_self'
+    ) {
+      void roamverlyApi
+        .guestSelfCheckIn(bookingId)
+        .then(() => syncLiveData('guest'))
+        .catch(() => undefined);
+    }
     const nowIso = new Date().toISOString();
     const target = bookings.find((b) => b.id === bookingId);
     setBookings((prev) =>
@@ -2657,6 +3160,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     bookingId: string,
     source: 'host_manual' | 'guest_self' | 'auto_schedule' = 'host_manual'
   ) => {
+    if (
+      appMode === 'live' &&
+      !currentUser?.isDemo &&
+      /^[a-f\d]{24}$/i.test(bookingId) &&
+      source === 'guest_self'
+    ) {
+      void roamverlyApi
+        .guestSelfCheckOut(bookingId)
+        .then(() => syncLiveData('guest'))
+        .catch(() => undefined);
+    }
     const now = new Date();
     const eligibleAt = new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString();
     const target = bookings.find((b) => b.id === bookingId);
@@ -3116,8 +3630,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     const target = bookings.find((b) => b.id === bookingId);
     if (!target || !message.trim()) return;
     if (alsoMessageChat) {
-      const convId = startConversationForBooking(bookingId);
-      sendMessage(convId, message.trim(), undefined, 'host');
+      void startConversationForBooking(bookingId).then((convId) =>
+        sendMessage(convId, message.trim(), undefined, 'host')
+      );
     }
     setNotifications((prev) => [
       {
@@ -3375,12 +3890,26 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   };
 
-  const startConversationWithHost = (apartmentId: string): string => {
+  const startConversationWithHost = async (apartmentId: string): Promise<string> => {
     const myGuestId = currentUser?.id || 'usr_guest_01';
     const existing = conversations.find(
       (c) => c.apartmentId === apartmentId && c.guestId === myGuestId
     );
     if (existing) return existing.id;
+
+    if (appMode === 'live' && !currentUser?.isDemo && /^[a-f\d]{24}$/i.test(apartmentId)) {
+      try {
+        const { data } = await roamverlyApi.createConversation(apartmentId);
+        if (data?.conversation?._id) {
+          const mapped = mapApiConversationToThread(data.conversation);
+          setConversations((prev) => [mapped, ...prev.filter((c) => c.id !== mapped.id)]);
+          return mapped.id;
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+
     const apt = apartments.find((a) => a.id === apartmentId) || apartments[0];
     const newId = `conv_${Date.now()}`;
     const newConv: ConversationThread = {
@@ -3410,7 +3939,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return newId;
   };
 
-  const startConversationForBooking = (bookingId: string): string => {
+  const startConversationForBooking = async (bookingId: string): Promise<string> => {
     const bkg = bookings.find((b) => b.id === bookingId);
     if (!bkg) return conversations[0]?.id || 'conv_01';
     const existing = conversations.find(
@@ -3419,6 +3948,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         (c.apartmentId === bkg.apartmentId && c.guestId === bkg.guestId)
     );
     if (existing) return existing.id;
+
+    if (appMode === 'live' && !currentUser?.isDemo && /^[a-f\d]{24}$/i.test(bkg.apartmentId)) {
+      try {
+        const { data } = await roamverlyApi.createConversation(bkg.apartmentId, bkg.reference);
+        if (data?.conversation?._id) {
+          const mapped = mapApiConversationToThread(data.conversation);
+          setConversations((prev) => [mapped, ...prev.filter((c) => c.id !== mapped.id)]);
+          return mapped.id;
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+
     const newId = `conv_${Date.now()}`;
     const newConv: ConversationThread = {
       id: newId,
@@ -3536,6 +4079,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setNotifications((prev) =>
       prev.map((n) => (n.recipientRole === role ? { ...n, read: true } : n))
     );
+    if (appMode === 'live' && !currentUser?.isDemo) {
+      void roamverlyApi.markAllNotificationsRead().catch(() => undefined);
+    }
   };
 
   const value = useMemo<AppStateContextValue>(
@@ -3546,6 +4092,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       isAuthHydrating,
       liveApiConnected,
       refreshLiveApartments,
+      fetchApartmentDetailsLive,
+      fetchConversationMessagesLive,
+      deleteAccountLive,
       requireAccountForActivity,
       syncLiveData,
       requestOtpLive,

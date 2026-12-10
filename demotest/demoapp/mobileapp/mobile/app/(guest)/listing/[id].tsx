@@ -73,6 +73,7 @@ export default function GuestListingDetailScreen() {
     addToCollection,
     removeFromCollection,
     startConversationWithHost,
+    fetchApartmentDetailsLive,
     editGuestReview,
     logout,
     notifyOwnerOfGuestInterest,
@@ -101,6 +102,9 @@ export default function GuestListingDetailScreen() {
     setCheckOutDate(pOut || '2026-12-12');
     setAdults(Number(pAdults) || 2);
     setChildren(Number(pChildren) || 0);
+    if (id) {
+      void fetchApartmentDetailsLive(id);
+    }
     if (apt?.id) {
       notifyOwnerOfGuestInterest({ type: 'view', apartmentId: apt.id });
     }
@@ -271,11 +275,11 @@ export default function GuestListingDetailScreen() {
     galleryRef.current?.scrollTo({ x: clamped * screenWidth, animated: true });
   };
 
-  const handleContactHost = () => {
+  const handleContactHost = async () => {
     if (!requireAccountForActivity('message the property owner', `/(guest)/listing/${apt.id}`)) {
       return;
     }
-    const convId = startConversationWithHost(apt.id);
+    const convId = await startConversationWithHost(apt.id);
     router.push({ pathname: '/(guest)/chat/[id]', params: { id: convId } });
   };
 

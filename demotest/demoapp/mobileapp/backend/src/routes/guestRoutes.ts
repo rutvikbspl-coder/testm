@@ -1,19 +1,24 @@
 import { Router } from 'express';
+import mongoose from 'mongoose';
 import { z } from 'zod';
 import { env } from '../config/env';
 import { AppError, requireAuth, requireRole } from '../middleware/auth';
 import { ApartmentModel, AvailabilityDayModel } from '../models/Apartment';
 import { BookingModel } from '../models/Booking';
 import { PaymentAttemptModel } from '../models/Finance';
+import { HostProfileModel } from '../models/HostProfile';
 import { ReviewModel, WishlistModel } from '../models/Social';
 import {
   cancelGuestBookingWithRefund,
+  changeGuestBookingDates,
   computeBookingQuote,
   createBookingWithAtomicHold,
   enumerateStayNights,
   getGuestPropertyBookingCount,
   PRO_GUEST_DISCOUNT_PCT,
   PRO_GUEST_REQUIRED_STAYS,
+  verifyCheckInTimestamp,
+  verifyCheckOutTimestamp,
 } from '../services/bookingService';
 import {
   createPaymentOrderForBooking,
@@ -23,6 +28,39 @@ import {
 } from '../services/paymentService';
 
 export const guestRouter = Router();
+
+async function attachAvailabilityToApartments<T extends { _id: unknown }>(apartments: T[]) {
+  if (apartments.length === 0) return [];
+  const aptIds = apartments.map((a) => a._id);
+  const days = await AvailabilityDayModel.find({
+    apartmentId: { $in: aptIds },
+    $or: [{ state: { $in: ['booked', 'blocked'] } }, { holdExpiresAt: { $gt: new Date() } }],
+  })
+    .select('apartmentId unitId date state note')
+    .lean();
+
+  const byApt = new Map<string, typeof days>();
+  for (const day of days) {
+    const key = String(day.apartmentId);
+    const list = byApt.get(key) || [];
+    list.push(day);
+    byApt.set(key, list);
+  }
+  return apartments.map((apt) => ({
+    ...apt,
+    availabilityDays: byApt.get(String(apt._id)) || [],
+  }));
+}
+
+async function recalculateApartmentRating(apartmentId: mongoose.Types.ObjectId | string) {
+  const reviews = await ReviewModel.find({ apartmentId }).select('rating').lean();
+  const reviewCount = reviews.length;
+  const rating =
+    reviewCount > 0
+      ? Number((reviews.reduce((s, r) => s + r.rating, 0) / reviewCount).toFixed(2))
+      : 5.0;
+  await ApartmentModel.updateOne({ _id: apartmentId }, { $set: { rating, reviewCount } });
+}
 
 // G02 / G03 Discovery & Paginated Search
 guestRouter.get('/apartments', async (req, res) => {
@@ -34,10 +72,10 @@ guestRouter.get('/apartments', async (req, res) => {
   if (req.query.category) filter.category = String(req.query.category);
   if (req.query.city) filter.city = new RegExp(String(req.query.city), 'i');
 
-  const [items, total] = await Promise.all([
+  const [rawItems, total] = await Promise.all([
     ApartmentModel.find(filter)
-      .populate('hostUserId', 'name phone')
-      .populate('hostProfileId', 'businessName rating reviewCount')
+      .populate('hostUserId', 'name phone avatarUrl')
+      .populate('hostProfileId', 'businessName bio address rating reviewCount responseRate joinedYear')
       .sort({ featured: -1, rating: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -45,6 +83,7 @@ guestRouter.get('/apartments', async (req, res) => {
     ApartmentModel.countDocuments(filter),
   ]);
 
+  const items = await attachAvailabilityToApartments(rawItems);
   res.json({ items, page, limit, total });
 });
 
@@ -67,8 +106,8 @@ guestRouter.get('/apartments/search', async (req, res) => {
   }
 
   let candidates = await ApartmentModel.find(filter)
-    .populate('hostUserId', 'name phone')
-    .populate('hostProfileId', 'businessName rating reviewCount')
+    .populate('hostUserId', 'name phone avatarUrl')
+    .populate('hostProfileId', 'businessName bio address rating reviewCount responseRate joinedYear')
     .sort({ rating: -1 })
     .lean();
 
@@ -90,25 +129,56 @@ guestRouter.get('/apartments/search', async (req, res) => {
   }
 
   const total = candidates.length;
-  const items = candidates.slice((page - 1) * limit, page * limit);
+  const pageSlice = candidates.slice((page - 1) * limit, page * limit);
+  const items = await attachAvailabilityToApartments(pageSlice);
   res.json({ items, page, limit, total });
 });
 
 // G04 Apartment Details & Reviews
 guestRouter.get('/apartments/:id', async (req, res) => {
   const apartment = await ApartmentModel.findById(req.params.id)
-    .populate('hostUserId', 'name phone')
-    .populate('hostProfileId', 'businessName rating reviewCount')
+    .populate('hostUserId', 'name phone avatarUrl')
+    .populate('hostProfileId', 'businessName bio address rating reviewCount responseRate joinedYear')
     .lean();
   if (!apartment) throw new AppError(404, 'NOT_FOUND', 'Apartment not found');
-  const reviews = await ReviewModel.find({ apartmentId: apartment._id })
-    .sort({ createdAt: -1 })
-    .limit(25)
-    .lean();
-  res.json({ apartment, reviews });
+  const [reviews, [enriched]] = await Promise.all([
+    ReviewModel.find({ apartmentId: apartment._id }).sort({ createdAt: -1 }).limit(25).lean(),
+    attachAvailabilityToApartments([apartment]),
+  ]);
+  res.json({ apartment: enriched, reviews });
 });
 
-// G05 Wishlists
+// Public Host Profile & Portfolio
+guestRouter.get('/hosts/:id', async (req, res) => {
+  const id = String(req.params.id || '');
+  if (!mongoose.isValidObjectId(id)) {
+    throw new AppError(404, 'HOST_NOT_FOUND', 'Host not found');
+  }
+  const hostProfile = await HostProfileModel.findOne({
+    $or: [{ _id: id }, { userId: id }],
+  })
+    .populate('userId', 'name phone avatarUrl city')
+    .lean();
+  if (!hostProfile) throw new AppError(404, 'HOST_NOT_FOUND', 'Host not found');
+
+  const rawApartments = await ApartmentModel.find({
+    hostProfileId: hostProfile._id,
+    status: 'published',
+  })
+    .populate('hostUserId', 'name phone avatarUrl')
+    .populate('hostProfileId', 'businessName bio address rating reviewCount responseRate joinedYear')
+    .lean();
+  const apartments = await attachAvailabilityToApartments(rawApartments);
+  const aptIds = apartments.map((a) => a._id);
+  const reviews = await ReviewModel.find({ apartmentId: { $in: aptIds } })
+    .sort({ createdAt: -1 })
+    .limit(30)
+    .lean();
+
+  res.json({ hostProfile, apartments, reviews });
+});
+
+// G05 Wishlists & Named Collections
 guestRouter.get('/wishlists', requireAuth, async (req, res) => {
   const wishlist = await WishlistModel.findOne({ userId: req.auth!.userId }).lean();
   res.json({
@@ -135,7 +205,66 @@ guestRouter.post('/wishlists/toggle', requireAuth, async (req, res) => {
       : [...wishlist.savedApartmentIds, apartmentId as never];
     await wishlist.save();
   }
-  res.json({ savedApartmentIds: wishlist.savedApartmentIds });
+  res.json({
+    savedApartmentIds: wishlist.savedApartmentIds,
+    collections: wishlist.collections,
+  });
+});
+
+guestRouter.post('/wishlists/collections', requireAuth, async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (name.length < 2) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Collection name must be at least 2 characters');
+  }
+
+  let wishlist = await WishlistModel.findOne({ userId: req.auth!.userId });
+  if (!wishlist) {
+    wishlist = await WishlistModel.create({
+      userId: req.auth!.userId,
+      savedApartmentIds: [],
+      collections: [{ name, apartmentIds: [] }],
+    });
+  } else {
+    const exists = wishlist.collections.some(
+      (c) => c.name.toLowerCase() === name.toLowerCase()
+    );
+    if (!exists) {
+      wishlist.collections.push({ name, apartmentIds: [] });
+      await wishlist.save();
+    }
+  }
+  res.status(201).json({ collections: wishlist.collections });
+});
+
+guestRouter.post('/wishlists/collections/toggle', requireAuth, async (req, res) => {
+  const collectionId = String(req.body?.collectionId || '');
+  const apartmentId = String(req.body?.apartmentId || '');
+  if (!collectionId || !apartmentId) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'collectionId and apartmentId are required');
+  }
+
+  const wishlist = await WishlistModel.findOne({ userId: req.auth!.userId });
+  if (!wishlist) throw new AppError(404, 'NOT_FOUND', 'Wishlist not found');
+
+  const col = wishlist.collections.find(
+    (c: { _id?: unknown; name: string }) =>
+      String(c._id) === collectionId || c.name === collectionId
+  );
+  if (!col) throw new AppError(404, 'NOT_FOUND', 'Collection not found');
+
+  const inCol = col.apartmentIds.some((id) => String(id) === apartmentId);
+  col.apartmentIds = inCol
+    ? col.apartmentIds.filter((id) => String(id) !== apartmentId)
+    : [...col.apartmentIds, apartmentId as never];
+
+  if (!inCol && !wishlist.savedApartmentIds.some((id) => String(id) === apartmentId)) {
+    wishlist.savedApartmentIds.push(apartmentId as never);
+  }
+  await wishlist.save();
+  res.json({
+    savedApartmentIds: wishlist.savedApartmentIds,
+    collections: wishlist.collections,
+  });
 });
 
 // G06 Booking Quote & Creation
@@ -239,6 +368,54 @@ guestRouter.post('/bookings/:id/cancel', requireAuth, async (req, res) => {
   res.json({ booking });
 });
 
+guestRouter.patch('/bookings/:id/change-dates', requireAuth, async (req, res) => {
+  const schema = z.object({
+    checkInDate: z.string(),
+    checkOutDate: z.string(),
+    adults: z.number().int().min(1).optional(),
+    children: z.number().int().min(0).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Valid check-in/out dates required');
+
+  const booking = await changeGuestBookingDates({
+    bookingId: String(req.params.id),
+    guestUserId: req.auth!.userId,
+    ...parsed.data,
+  });
+  res.json({ booking });
+});
+
+guestRouter.post('/bookings/:id/arrival-photo', requireAuth, async (req, res) => {
+  const arrivalPhotoUrl = String(req.body?.arrivalPhotoUrl || '').trim();
+  if (!arrivalPhotoUrl) throw new AppError(400, 'VALIDATION_ERROR', 'arrivalPhotoUrl required');
+
+  const booking = await BookingModel.findById(req.params.id);
+  if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+  if (String(booking.guestUserId) !== req.auth!.userId) {
+    throw new AppError(403, 'FORBIDDEN', 'Only booking guest can upload arrival photo');
+  }
+  booking.arrivalPhotoUrl = arrivalPhotoUrl;
+  await booking.save();
+  res.json({ booking });
+});
+
+guestRouter.post('/bookings/:id/check-in', requireAuth, async (req, res) => {
+  const booking = await verifyCheckInTimestamp({
+    bookingId: String(req.params.id),
+    guestUserId: req.auth!.userId,
+  });
+  res.json({ booking });
+});
+
+guestRouter.post('/bookings/:id/check-out', requireAuth, async (req, res) => {
+  const booking = await verifyCheckOutTimestamp({
+    bookingId: String(req.params.id),
+    guestUserId: req.auth!.userId,
+  });
+  res.json({ booking });
+});
+
 // G07 / G09 Payments, Verification & Idempotent Razorpay Webhook
 guestRouter.get('/payments/config', (_req, res) => {
   res.json({
@@ -328,11 +505,27 @@ guestRouter.get('/payments/history', requireAuth, async (req, res) => {
 });
 
 // G12 Reviews
+guestRouter.get('/reviews/mine', requireAuth, async (req, res) => {
+  const items = await ReviewModel.find({ guestUserId: req.auth!.userId })
+    .sort({ createdAt: -1 })
+    .lean();
+  res.json({ items });
+});
+
 guestRouter.post('/reviews', requireAuth, async (req, res) => {
   const schema = z.object({
     bookingId: z.string(),
     rating: z.number().int().min(1).max(5),
     comment: z.string().min(3),
+    categories: z
+      .object({
+        cleanliness: z.number().int().min(1).max(5),
+        checkIn: z.number().int().min(1).max(5),
+        communication: z.number().int().min(1).max(5),
+        wifiAndAccuracy: z.number().int().min(1).max(5),
+      })
+      .optional(),
+    photos: z.array(z.string()).optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Rating and comment required');
@@ -355,12 +548,63 @@ guestRouter.post('/reviews', requireAuth, async (req, res) => {
     guestUserId: booking.guestUserId,
     guestName: booking.guestSnapshot.name,
     rating: parsed.data.rating,
+    categories: parsed.data.categories,
     comment: parsed.data.comment.trim(),
+    photos: parsed.data.photos,
   });
 
   booking.reviewed = true;
   await booking.save();
+  await recalculateApartmentRating(booking.apartmentId);
 
   res.status(201).json({ review });
+});
+
+guestRouter.patch('/reviews/:id', requireAuth, async (req, res) => {
+  const schema = z.object({
+    rating: z.number().int().min(1).max(5).optional(),
+    comment: z.string().min(3).optional(),
+    categories: z
+      .object({
+        cleanliness: z.number().int().min(1).max(5),
+        checkIn: z.number().int().min(1).max(5),
+        communication: z.number().int().min(1).max(5),
+        wifiAndAccuracy: z.number().int().min(1).max(5),
+      })
+      .optional(),
+    photos: z.array(z.string()).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid review update');
+
+  const review = await ReviewModel.findById(req.params.id);
+  if (!review) throw new AppError(404, 'NOT_FOUND', 'Review not found');
+  if (String(review.guestUserId) !== req.auth!.userId) {
+    throw new AppError(403, 'FORBIDDEN', 'You may only edit your own review');
+  }
+
+  if (parsed.data.rating !== undefined) review.rating = parsed.data.rating;
+  if (parsed.data.comment !== undefined) review.comment = parsed.data.comment.trim();
+  if (parsed.data.categories !== undefined) review.categories = parsed.data.categories;
+  if (parsed.data.photos !== undefined) review.photos = parsed.data.photos;
+  await review.save();
+  await recalculateApartmentRating(review.apartmentId);
+
+  res.json({ review });
+});
+
+guestRouter.delete('/reviews/:id', requireAuth, async (req, res) => {
+  const review = await ReviewModel.findById(req.params.id);
+  if (!review) throw new AppError(404, 'NOT_FOUND', 'Review not found');
+  if (String(review.guestUserId) !== req.auth!.userId) {
+    throw new AppError(403, 'FORBIDDEN', 'You may only delete your own review');
+  }
+
+  await BookingModel.updateOne({ _id: review.bookingId }, { $set: { reviewed: false } });
+  const apartmentId = review.apartmentId;
+  await review.deleteOne();
+  await recalculateApartmentRating(apartmentId);
+
+  res.json({ ok: true });
 });
 

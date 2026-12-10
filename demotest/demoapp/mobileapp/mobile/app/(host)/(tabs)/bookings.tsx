@@ -341,8 +341,8 @@ export default function HostBookingsScreen() {
                     size="sm"
                     variant="outline"
                     icon="chatbubble-outline"
-                    onPress={() => {
-                      const cid = startConversationForBooking(b.id);
+                    onPress={async () => {
+                      const cid = await startConversationForBooking(b.id);
                       router.push({ pathname: '/(host)/chat/[id]', params: { id: cid } });
                     }}
                     style={{ flex: 1 }}

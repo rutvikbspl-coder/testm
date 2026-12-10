@@ -54,6 +54,7 @@ export function ChatThreadView({
     addQuickReplyTemplate,
     sendMessage,
     markConversationRead,
+    fetchConversationMessagesLive,
     verifyCheckIn,
     verifyCheckOut,
     showToast,
@@ -68,6 +69,7 @@ export function ChatThreadView({
   const [newTplBody, setNewTplBody] = useState('');
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [uploadingChatImg, setUploadingChatImg] = useState(false);
+  const [liveCounterpartyPhone, setLiveCounterpartyPhone] = useState<string | undefined>();
   const listRef = useRef<FlatList>(null);
 
   const thread = conversations.find((c) => c.id === conversationId);
@@ -87,14 +89,20 @@ export function ChatThreadView({
 
   const counterpartyPhone = useMemo(() => {
     if (!privacyState.canViewPhone) return undefined;
+    if (liveCounterpartyPhone) return liveCounterpartyPhone;
     if (viewerRole === 'guest') {
       return apt?.hostPhone || '+91 98201 44556';
     }
     return linkedBooking?.guestPhone;
-  }, [privacyState.canViewPhone, viewerRole, apt?.hostPhone, linkedBooking?.guestPhone]);
+  }, [privacyState.canViewPhone, liveCounterpartyPhone, viewerRole, apt?.hostPhone, linkedBooking?.guestPhone]);
 
   useEffect(() => {
     markConversationRead(conversationId, viewerRole);
+    void fetchConversationMessagesLive(conversationId).then((privacy) => {
+      if (privacy?.counterpartyPhone) {
+        setLiveCounterpartyPhone(privacy.counterpartyPhone);
+      }
+    });
   }, [conversationId, viewerRole]);
 
   if (!thread) {

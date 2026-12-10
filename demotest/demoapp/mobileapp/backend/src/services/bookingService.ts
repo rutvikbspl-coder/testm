@@ -439,12 +439,17 @@ export async function hostDecisionOnBooking(params: {
 
 export async function verifyCheckInTimestamp(params: {
   bookingId: string;
-  hostUserId: string;
+  hostUserId?: string;
+  guestUserId?: string;
 }) {
   const booking = await BookingModel.findById(params.bookingId);
   if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
-  if (String(booking.hostUserId) !== params.hostUserId) {
+  const isHostActor = Boolean(params.hostUserId);
+  if (isHostActor && String(booking.hostUserId) !== params.hostUserId) {
     throw new AppError(403, 'FORBIDDEN', 'Host may only verify own bookings');
+  }
+  if (!isHostActor && String(booking.guestUserId) !== params.guestUserId) {
+    throw new AppError(403, 'FORBIDDEN', 'Guest may only check in own bookings');
   }
   if (booking.status !== 'confirmed' || booking.checkInVerifiedAt) {
     throw new AppError(409, 'INVALID_CHECKIN', 'Booking is not eligible for check-in verification');
@@ -453,11 +458,12 @@ export async function verifyCheckInTimestamp(params: {
   const now = new Date();
   booking.status = 'checked_in';
   booking.checkInVerifiedAt = now;
+  booking.checkInSource = isHostActor ? 'host_verify' : 'guest_self';
   booking.statusHistory.push({
     status: 'checked_in',
-    changedByRole: 'host',
-    changedByUserId: booking.hostUserId,
-    note: 'Check-in timestamp verified by host',
+    changedByRole: isHostActor ? 'host' : 'guest',
+    changedByUserId: isHostActor ? booking.hostUserId : booking.guestUserId,
+    note: isHostActor ? 'Check-in timestamp verified by host' : 'Self check-in completed by guest',
     at: now,
   });
   await booking.save();
@@ -466,7 +472,8 @@ export async function verifyCheckInTimestamp(params: {
 
 export async function verifyCheckOutTimestamp(params: {
   bookingId: string;
-  hostUserId: string;
+  hostUserId?: string;
+  guestUserId?: string;
   checkOutTimeOverride?: Date;
 }) {
   const session = await mongoose.startSession();
@@ -475,8 +482,12 @@ export async function verifyCheckOutTimestamp(params: {
     await session.withTransaction(async () => {
       const booking = await BookingModel.findById(params.bookingId).session(session);
       if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
-      if (String(booking.hostUserId) !== params.hostUserId) {
+      const isHostActor = Boolean(params.hostUserId);
+      if (isHostActor && String(booking.hostUserId) !== params.hostUserId) {
         throw new AppError(403, 'FORBIDDEN', 'Host may only verify own bookings');
+      }
+      if (!isHostActor && String(booking.guestUserId) !== params.guestUserId) {
+        throw new AppError(403, 'FORBIDDEN', 'Guest may only check out own bookings');
       }
       if (booking.status !== 'checked_in' || booking.checkOutVerifiedAt) {
         throw new AppError(
@@ -493,11 +504,12 @@ export async function verifyCheckOutTimestamp(params: {
 
       booking.status = 'checked_out';
       booking.checkOutVerifiedAt = checkOutAt;
+      booking.checkOutSource = isHostActor ? 'host_verify' : 'guest_self';
       booking.settlementEligibleAt = eligibleAt;
       booking.statusHistory.push({
         status: 'checked_out',
-        changedByRole: 'host',
-        changedByUserId: booking.hostUserId,
+        changedByRole: isHostActor ? 'host' : 'guest',
+        changedByUserId: isHostActor ? booking.hostUserId : booking.guestUserId,
         note: `Check-out verified; settlement eligible at ${eligibleAt.toISOString()}`,
         at: checkOutAt,
       });
@@ -525,6 +537,111 @@ export async function verifyCheckOutTimestamp(params: {
             title: `Checkout Verified • ${booking.reference}`,
             body: `Payout scheduled for Checkout + ${env.settlementDelayHours} hours.`,
             deepLink: '/(host)/earnings',
+          },
+        ],
+        { session }
+      );
+
+      result = booking;
+    });
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}
+
+export async function changeGuestBookingDates(params: {
+  bookingId: string;
+  guestUserId: string;
+  checkInDate: string;
+  checkOutDate: string;
+  adults?: number;
+  children?: number;
+}) {
+  const nightsList = enumerateStayNights(params.checkInDate, params.checkOutDate);
+  const session = await mongoose.startSession();
+  try {
+    let result: IBooking | null = null;
+    await session.withTransaction(async () => {
+      const booking = await BookingModel.findById(params.bookingId).session(session);
+      if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+      if (String(booking.guestUserId) !== params.guestUserId) {
+        throw new AppError(403, 'FORBIDDEN', 'Guest may only update own bookings');
+      }
+      if (!['awaiting_host_approval', 'awaiting_payment', 'confirmed'].includes(booking.status)) {
+        throw new AppError(409, 'CANNOT_MODIFY', 'Booking dates cannot be changed in current state');
+      }
+
+      const apartment = await ApartmentModel.findById(booking.apartmentId).session(session);
+      if (!apartment) throw new AppError(404, 'APARTMENT_UNAVAILABLE', 'Apartment not found');
+
+      const nextAdults = params.adults ?? booking.adults;
+      const nextChildren = params.children ?? booking.children;
+      if (nextAdults + nextChildren > apartment.maxGuests) {
+        throw new AppError(400, 'CAPACITY_EXCEEDED', `Maximum ${apartment.maxGuests} guests allowed`);
+      }
+
+      const conflicts = await AvailabilityDayModel.find({
+        unitId: booking.unitId,
+        date: { $in: nightsList },
+        bookingId: { $ne: booking._id },
+        $or: [{ state: { $in: ['booked', 'blocked'] } }, { holdExpiresAt: { $gt: new Date() } }],
+      }).session(session);
+      if (conflicts.length > 0) {
+        throw new AppError(409, 'DATES_UNAVAILABLE', 'Requested dates are not available on this unit');
+      }
+
+      await AvailabilityDayModel.deleteMany({ bookingId: booking._id }, { session });
+      const dayState = booking.paymentStatus === 'captured' ? 'booked' : 'held';
+      await AvailabilityDayModel.insertMany(
+        nightsList.map((date) => ({
+          apartmentId: booking.apartmentId,
+          unitId: booking.unitId,
+          date,
+          state: dayState,
+          bookingId: booking._id,
+          holdExpiresAt: dayState === 'held' ? booking.holdExpiresAt : undefined,
+        })),
+        { session }
+      );
+
+      const propBookings = await getGuestPropertyBookingCount(params.guestUserId, apartment._id);
+      const quote = computeBookingQuote({
+        apartment,
+        nightsList,
+        promoCode: booking.promoCode,
+        proGuestDiscountPct: propBookings >= PRO_GUEST_REQUIRED_STAYS ? PRO_GUEST_DISCOUNT_PCT : 0,
+        commissionConfigPaise: booking.commissionPaise,
+      });
+
+      booking.checkInDate = params.checkInDate;
+      booking.checkOutDate = params.checkOutDate;
+      booking.nights = quote.nights;
+      booking.adults = nextAdults;
+      booking.children = nextChildren;
+      booking.nightlySubtotalPaise = quote.nightlySubtotalPaise;
+      booking.discountPaise = quote.discountPaise;
+      booking.grossAmountPaise = quote.grossAmountPaise;
+      booking.gatewayFeePaise = quote.gatewayFeePaise;
+      booking.hostPayablePaise = quote.hostPayablePaise;
+      booking.statusHistory.push({
+        status: booking.status,
+        changedByRole: 'guest',
+        changedByUserId: booking.guestUserId,
+        note: `Dates updated to ${params.checkInDate} -> ${params.checkOutDate}`,
+        at: new Date(),
+      });
+      await booking.save({ session });
+
+      await NotificationModel.create(
+        [
+          {
+            userId: booking.hostUserId,
+            recipientRole: 'host',
+            category: 'booking',
+            title: `Dates Updated • ${booking.reference}`,
+            body: `Guest updated stay dates to ${params.checkInDate} – ${params.checkOutDate}.`,
+            deepLink: `/(host)/booking/${booking._id}`,
           },
         ],
         { session }

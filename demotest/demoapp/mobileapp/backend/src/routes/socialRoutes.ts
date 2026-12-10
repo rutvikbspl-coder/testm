@@ -39,14 +39,39 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
     const list = await ConversationModel.find({
       $or: [{ guestUserId: uid }, { hostUserId: uid }],
     })
-      .populate('apartmentId', 'title city')
+      .populate('apartmentId', 'title city galleryImages')
+      .populate('guestUserId', 'name')
+      .populate('hostUserId', 'name')
       .sort({ lastMessageAt: -1 })
       .lean();
-    res.json({ items: list });
+
+    const convIds = list.map((c) => c._id);
+    const msgs =
+      convIds.length > 0
+        ? await MessageModel.find({ conversationId: { $in: convIds } })
+            .sort({ createdAt: 1 })
+            .lean()
+        : [];
+    const byConv = new Map<string, typeof msgs>();
+    for (const m of msgs) {
+      const k = String(m.conversationId);
+      const arr = byConv.get(k) || [];
+      arr.push(m);
+      byConv.set(k, arr);
+    }
+
+    const enriched = list.map((c) => ({
+      ...c,
+      messages: byConv.get(String(c._id)) || [],
+    }));
+    res.json({ items: enriched });
   });
 
   router.post('/conversations', async (req, res) => {
     const apartmentId = String(req.body?.apartmentId || '');
+    const bookingReference = req.body?.bookingReference
+      ? String(req.body.bookingReference)
+      : undefined;
     const apartment = await ApartmentModel.findById(apartmentId);
     if (!apartment) throw new AppError(404, 'NOT_FOUND', 'Apartment not found');
 
@@ -61,11 +86,21 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
           apartmentId: apartment._id,
           guestUserId: req.auth!.userId,
           hostUserId: apartment.hostUserId,
+          ...(bookingReference ? { bookingReference } : {}),
         },
+        ...(bookingReference ? { $set: { bookingReference } } : {}),
       },
       { upsert: true, new: true }
-    );
-    res.status(201).json({ conversation: conv });
+    )
+      .populate('apartmentId', 'title city galleryImages')
+      .populate('guestUserId', 'name')
+      .populate('hostUserId', 'name')
+      .lean();
+
+    const messages = await MessageModel.find({ conversationId: conv._id })
+      .sort({ createdAt: 1 })
+      .lean();
+    res.status(201).json({ conversation: { ...conv, messages } });
   });
 
   router.get('/conversations/:id/messages', async (req, res) => {
@@ -227,6 +262,14 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
       .limit(50)
       .lean();
     res.json({ items });
+  });
+
+  router.patch('/notifications/read-all', async (req, res) => {
+    await NotificationModel.updateMany(
+      { userId: req.auth!.userId, read: false },
+      { $set: { read: true } }
+    );
+    res.json({ ok: true });
   });
 
   router.patch('/notifications/:id/read', async (req, res) => {

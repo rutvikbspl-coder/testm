@@ -183,6 +183,10 @@ export default function GuestBookingReviewScreen() {
       } else {
         router.replace({ pathname: '/(guest)/booking/[id]', params: { id: created.id } });
       }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to create booking. Please check dates and retry.'
+      );
     } finally {
       setSubmitting(false);
     }

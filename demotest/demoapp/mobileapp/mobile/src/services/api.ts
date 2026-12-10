@@ -1,8 +1,38 @@
 import axios from 'axios';
+import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+/**
+ * Replaces localhost/127.0.0.1 with the Expo packager LAN host on physical devices
+ * (or the browser hostname on web) so Expo Go reaches the local backend.
+ */
+export function resolveLocalDevUrl(rawUrl: string): string {
+  if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(rawUrl)) {
+    return rawUrl;
+  }
+  if (Platform.OS === 'web') {
+    const webHost = typeof window !== 'undefined' ? window.location.hostname : '';
+    return webHost && webHost !== 'localhost' && webHost !== '127.0.0.1'
+      ? rawUrl.replace(/\/\/(localhost|127\.0\.0\.1)/i, `//${webHost}`)
+      : rawUrl;
+  }
+  const hostUri =
+    Constants.expoConfig?.hostUri ||
+    Constants.expoGoConfig?.debuggerHost ||
+    '';
+  const devHost = hostUri.split(':')[0]?.trim();
+  if (!devHost || devHost === 'localhost' || devHost === '127.0.0.1') {
+    return Platform.OS === 'android'
+      ? rawUrl.replace(/\/\/(localhost|127\.0\.0\.1)/i, '//10.0.2.2')
+      : rawUrl;
+  }
+  return rawUrl.replace(/\/\/(localhost|127\.0\.0\.1)/i, `//${devHost}`);
+}
+
+const API_BASE_URL = resolveLocalDevUrl(
+  process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000/api/v1'
+);
 const ACCESS_TOKEN_KEY = 'roamverly_access_token';
 const REFRESH_TOKEN_KEY = 'roamverly_refresh_token';
 
@@ -72,9 +102,11 @@ export async function getStoredAccessToken(): Promise<string | null> {
   return getStoredItem(ACCESS_TOKEN_KEY);
 }
 
-export async function saveAuthTokens(accessToken: string, refreshToken: string) {
+export async function saveAuthTokens(accessToken: string, refreshToken?: string) {
   await setStoredItem(ACCESS_TOKEN_KEY, accessToken);
-  await setStoredItem(REFRESH_TOKEN_KEY, refreshToken);
+  if (refreshToken) {
+    await setStoredItem(REFRESH_TOKEN_KEY, refreshToken);
+  }
 }
 
 export async function clearAuthTokens() {
@@ -102,6 +134,7 @@ export const roamverlyApi = {
   },
   getMe: () => apiClient.get('/auth/me'),
   updateMe: (patch: Record<string, unknown>) => apiClient.patch('/auth/me', patch),
+  deleteMe: () => apiClient.delete('/auth/me'),
 
   // Guest Discovery, Bookings & Payments
   getApartments: () => apiClient.get('/apartments'),
@@ -109,19 +142,57 @@ export const roamverlyApi = {
   searchApartments: (params: Record<string, string | number | boolean>) =>
     apiClient.get('/apartments/search', { params }),
   getApartmentDetails: (id: string) => apiClient.get(`/apartments/${id}`),
+  getHostPublicProfile: (id: string) => apiClient.get(`/hosts/${id}`),
   getWishlists: () => apiClient.get('/wishlists'),
   toggleWishlist: (apartmentId: string) => apiClient.post('/wishlists/toggle', { apartmentId }),
+  createWishlistCollection: (name: string) => apiClient.post('/wishlists/collections', { name }),
+  toggleWishlistCollection: (collectionId: string, apartmentId: string) =>
+    apiClient.post('/wishlists/collections/toggle', { collectionId, apartmentId }),
   createBookingQuote: (payload: Record<string, unknown>) => apiClient.post('/bookings/quote', payload),
   createBooking: (payload: Record<string, unknown>) => apiClient.post('/bookings', payload),
   getGuestBookings: () => apiClient.get('/bookings/guest'),
   cancelGuestBooking: (bookingId: string) => apiClient.post(`/bookings/${bookingId}/cancel`),
+  changeGuestBookingDates: (
+    bookingId: string,
+    payload: { checkInDate: string; checkOutDate: string; adults?: number; children?: number }
+  ) => apiClient.patch(`/bookings/${bookingId}/change-dates`, payload),
+  attachBookingArrivalPhoto: (bookingId: string, arrivalPhotoUrl: string) =>
+    apiClient.post(`/bookings/${bookingId}/arrival-photo`, { arrivalPhotoUrl }),
+  guestSelfCheckIn: (bookingId: string) => apiClient.post(`/bookings/${bookingId}/check-in`),
+  guestSelfCheckOut: (bookingId: string) => apiClient.post(`/bookings/${bookingId}/check-out`),
   getPaymentConfig: () => apiClient.get('/payments/config'),
   createPaymentOrder: (bookingId: string, method: 'UPI' | 'Card' | 'NetBanking') =>
     apiClient.post('/payments/orders', { bookingId, method }),
   verifyPayment: (payload: Record<string, unknown>) => apiClient.post('/payments/verify', payload),
   getGuestPaymentsHistory: () => apiClient.get('/payments/history'),
-  submitReview: (payload: { bookingId: string; rating: number; comment: string }) =>
-    apiClient.post('/reviews', payload),
+  getMyReviews: () => apiClient.get('/reviews/mine'),
+  submitReview: (payload: {
+    bookingId: string;
+    rating: number;
+    comment: string;
+    categories?: {
+      cleanliness: number;
+      checkIn: number;
+      communication: number;
+      wifiAndAccuracy: number;
+    };
+    photos?: string[];
+  }) => apiClient.post('/reviews', payload),
+  updateReview: (
+    id: string,
+    payload: {
+      rating?: number;
+      comment?: string;
+      categories?: {
+        cleanliness: number;
+        checkIn: number;
+        communication: number;
+        wifiAndAccuracy: number;
+      };
+      photos?: string[];
+    }
+  ) => apiClient.patch(`/reviews/${id}`, payload),
+  deleteReview: (id: string) => apiClient.delete(`/reviews/${id}`),
 
   // Host Operations
   hostOnboarding: (payload: Record<string, unknown>) => apiClient.post('/host/onboarding', payload),
@@ -151,12 +222,14 @@ export const roamverlyApi = {
     payload: { action: 'view' | 'search'; query?: string }
   ) => apiClient.post(`/apartments/${apartmentId}/track-interest`, payload),
   getConversations: () => apiClient.get('/conversations'),
-  createConversation: (apartmentId: string) => apiClient.post('/conversations', { apartmentId }),
+  createConversation: (apartmentId: string, bookingReference?: string) =>
+    apiClient.post('/conversations', { apartmentId, bookingReference }),
   getMessages: (conversationId: string) => apiClient.get(`/conversations/${conversationId}/messages`),
   sendMessage: (conversationId: string, text: string, attachmentUrl?: string) =>
     apiClient.post(`/conversations/${conversationId}/messages`, { text, attachmentUrl }),
   getNotifications: () => apiClient.get('/notifications'),
   markNotificationRead: (id: string) => apiClient.patch(`/notifications/${id}/read`),
+  markAllNotificationsRead: () => apiClient.patch('/notifications/read-all'),
   registerPushToken: (expoPushToken: string, platform: 'ios' | 'android' | 'web') =>
     apiClient.post('/devices/push-token', { expoPushToken, platform }),
   getUploadSignature: (folder?: string) =>

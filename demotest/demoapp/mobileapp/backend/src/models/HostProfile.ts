@@ -10,8 +10,17 @@ export interface IHostProfile extends Document {
   routeAccountId: string;
   payoutBankLabel: string;
   payoutReady: boolean;
+  panNumber?: string;
+  aadhaarLast4?: string;
+  propertyDocName?: string;
+  propertyDocUrl?: string;
+  gstin?: string;
+  ifscCode?: string;
+  accountNumberMasked?: string;
   rating: number;
   reviewCount: number;
+  responseRate?: number;
+  joinedYear?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -37,8 +46,17 @@ const HostProfileSchema = new Schema<IHostProfile>(
     routeAccountId: { type: String, default: '' },
     payoutBankLabel: { type: String, default: '' },
     payoutReady: { type: Boolean, default: false },
+    panNumber: { type: String },
+    aadhaarLast4: { type: String },
+    propertyDocName: { type: String },
+    propertyDocUrl: { type: String },
+    gstin: { type: String },
+    ifscCode: { type: String },
+    accountNumberMasked: { type: String },
     rating: { type: Number, default: 5.0 },
     reviewCount: { type: Number, default: 0 },
+    responseRate: { type: Number, default: 98 },
+    joinedYear: { type: Number, default: 2026 },
   },
   { timestamps: true }
 );

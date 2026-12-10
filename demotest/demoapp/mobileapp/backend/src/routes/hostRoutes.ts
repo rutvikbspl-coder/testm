@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { AppError, requireAuth, requireRole } from '../middleware/auth';
+import { AppError, requireAuth, requireRole, signAccessToken } from '../middleware/auth';
 import { ApartmentModel, AvailabilityDayModel } from '../models/Apartment';
 import { BookingModel } from '../models/Booking';
 import { CommissionLedgerModel, SettlementJobModel } from '../models/Finance';
@@ -25,6 +25,13 @@ hostRouter.post('/onboarding', requireAuth, async (req, res) => {
     bio: z.string().optional(),
     routeAccountId: z.string().min(4),
     payoutBankLabel: z.string().min(3),
+    panNumber: z.string().optional(),
+    aadhaarLast4: z.string().optional(),
+    propertyDocName: z.string().optional(),
+    propertyDocUrl: z.string().optional(),
+    gstin: z.string().optional(),
+    ifscCode: z.string().optional(),
+    accountNumberMasked: z.string().optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
@@ -49,6 +56,15 @@ hostRouter.post('/onboarding', requireAuth, async (req, res) => {
         bio: parsed.data.bio || '',
         routeAccountId: parsed.data.routeAccountId.trim(),
         payoutBankLabel: parsed.data.payoutBankLabel.trim(),
+        ...(parsed.data.panNumber ? { panNumber: parsed.data.panNumber.trim().toUpperCase() } : {}),
+        ...(parsed.data.aadhaarLast4 ? { aadhaarLast4: parsed.data.aadhaarLast4.trim() } : {}),
+        ...(parsed.data.propertyDocName ? { propertyDocName: parsed.data.propertyDocName.trim() } : {}),
+        ...(parsed.data.propertyDocUrl ? { propertyDocUrl: parsed.data.propertyDocUrl.trim() } : {}),
+        ...(parsed.data.gstin ? { gstin: parsed.data.gstin.trim().toUpperCase() } : {}),
+        ...(parsed.data.ifscCode ? { ifscCode: parsed.data.ifscCode.trim().toUpperCase() } : {}),
+        ...(parsed.data.accountNumberMasked
+          ? { accountNumberMasked: parsed.data.accountNumberMasked.trim() }
+          : {}),
         verificationStatus: 'verified',
         payoutReady: true,
       },
@@ -56,7 +72,13 @@ hostRouter.post('/onboarding', requireAuth, async (req, res) => {
     { upsert: true, new: true }
   );
 
-  res.status(201).json({ hostProfile, roles: user.roles });
+  const accessToken = signAccessToken({
+    userId: String(user._id),
+    email: user.email,
+    roles: user.roles,
+  });
+
+  res.status(201).json({ hostProfile, roles: user.roles, accessToken });
 });
 
 // All routes below require active Host role and strictly scope to req.auth.userId
@@ -119,13 +141,29 @@ hostRouter.post('/apartments', async (req, res) => {
     nightlyRatePaise: z.number().int().min(10000),
     weekendRatePaise: z.number().int().min(10000).optional(),
     cleaningFeePaise: z.number().int().min(0).default(0),
+    securityDepositPaise: z.number().int().min(0).default(0),
+    longStayDiscountPct: z.number().int().min(0).max(50).default(0),
+    minNights: z.number().int().min(1).default(1),
+    maxNights: z.number().int().min(1).default(30),
     maxGuests: z.number().int().min(1),
     bedrooms: z.number().int().min(1).default(1),
     bathrooms: z.number().int().min(1).default(1),
     rooms: z.number().int().min(1).default(2),
     instantBook: z.boolean().default(true),
     cancellationPolicy: z.enum(['Flexible', 'Moderate', 'Strict']).default('Flexible'),
+    checkInTime: z.string().default('14:00'),
+    checkOutTime: z.string().default('11:00'),
+    description: z.string().optional(),
     amenities: z.array(z.string()).default([]),
+    houseRules: z.array(z.string()).default([]),
+    checkInGuide: z
+      .object({
+        accessCode: z.string(),
+        wifiName: z.string(),
+        wifiPassword: z.string(),
+        arrivalNotes: z.string(),
+      })
+      .optional(),
     galleryImages: z.array(z.string()).default([]),
     unitCodes: z.array(z.string()).min(1).default(['Unit 101']),
   });

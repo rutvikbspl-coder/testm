@@ -1,6 +1,9 @@
 import { io, Socket } from 'socket.io-client';
+import { resolveLocalDevUrl } from './api';
 
-const SOCKET_URL = process.env.EXPO_PUBLIC_SOCKET_URL || 'http://localhost:4000';
+const SOCKET_URL = resolveLocalDevUrl(
+  process.env.EXPO_PUBLIC_SOCKET_URL || 'http://localhost:4000'
+);
 
 let socket: Socket | null = null;
 

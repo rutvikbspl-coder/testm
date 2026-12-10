@@ -6,6 +6,16 @@ export interface IApartmentUnit {
   _id: mongoose.Types.ObjectId;
   unitCode: string;
   floor: string;
+  unitLabel?: string;
+  nightlyRatePaise?: number;
+  photos?: string[];
+  checkInGuide?: {
+    accessMethod?: string;
+    accessCode?: string;
+    wifiName?: string;
+    wifiPassword?: string;
+    arrivalNotes?: string;
+  };
   status: 'active' | 'maintenance';
 }
 
@@ -64,6 +74,16 @@ const UnitSchema = new Schema<IApartmentUnit>(
   {
     unitCode: { type: String, required: true, trim: true },
     floor: { type: String, default: '1st Floor' },
+    unitLabel: { type: String },
+    nightlyRatePaise: { type: Number, min: 0 },
+    photos: { type: [String], default: undefined },
+    checkInGuide: {
+      accessMethod: { type: String },
+      accessCode: { type: String },
+      wifiName: { type: String },
+      wifiPassword: { type: String },
+      arrivalNotes: { type: String },
+    },
     status: { type: String, enum: ['active', 'maintenance'], default: 'active' },
   },
   { _id: true }

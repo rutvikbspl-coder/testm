@@ -419,8 +419,8 @@ export default function HostBookingDetailScreen() {
               variant="outline"
               size="sm"
               icon="chatbubble-outline"
-              onPress={() => {
-                const cid = startConversationForBooking(booking.id);
+              onPress={async () => {
+                const cid = await startConversationForBooking(booking.id);
                 router.push({ pathname: '/(host)/chat/[id]', params: { id: cid } });
               }}
             />
@@ -609,8 +609,8 @@ export default function HostBookingDetailScreen() {
               variant="outline"
               size="sm"
               icon="chatbubble-outline"
-              onPress={() => {
-                const cid = startConversationForBooking(booking.id);
+              onPress={async () => {
+                const cid = await startConversationForBooking(booking.id);
                 router.push({ pathname: '/(host)/chat/[id]', params: { id: cid } });
               }}
             />
