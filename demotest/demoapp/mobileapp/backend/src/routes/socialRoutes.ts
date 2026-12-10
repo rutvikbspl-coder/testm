@@ -119,6 +119,10 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
     if (String(conv.guestUserId) === uid) conv.unreadForGuest = 0;
     else conv.unreadForHost = 0;
     await conv.save();
+    await MessageModel.updateMany(
+      { conversationId: conv._id, senderUserId: { $ne: uid }, read: false },
+      { $set: { read: true } }
+    );
 
     const latestBooking = await BookingModel.findOne({
       apartmentId: conv.apartmentId,
@@ -188,7 +192,7 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
 
     const recipientUserId = senderRole === 'guest' ? conv.hostUserId : conv.guestUserId;
     const recipientRole = senderRole === 'guest' ? 'host' : 'guest';
-    await NotificationModel.create({
+    const notif = await NotificationModel.create({
       userId: recipientUserId,
       recipientRole,
       category: 'message',
@@ -202,10 +206,13 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
       title: 'New Bistro & Bed Message',
       body: text.slice(0, 120) || 'Sent an attachment',
       deepLink: `/(${recipientRole})/chat/${conv._id}`,
+      channelId: 'messages',
     }).catch(() => undefined);
 
     const io = getIO();
     io?.to(`conv:${conv._id}`).emit('chat:message', message);
+    io?.to(`user:${recipientUserId}`).emit('chat:message', message);
+    io?.to(`user:${recipientUserId}`).emit('notification:new', notif);
 
     res.status(201).json({ message });
   });
@@ -248,10 +255,12 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
       title,
       body,
       deepLink: '/(host)/(tabs)/listings',
+      channelId: 'bookings',
     }).catch(() => undefined);
 
     const io = getIO();
     io?.to(`user:${apartment.hostUserId}`).emit('owner:notification', notif);
+    io?.to(`user:${apartment.hostUserId}`).emit('notification:new', notif);
 
     res.status(201).json({ notified: true, notification: notif });
   });
@@ -282,6 +291,25 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
     res.json({ notification: updated });
   });
 
+  router.delete('/notifications/:id', async (req, res) => {
+    const deleted = await NotificationModel.findOneAndDelete({
+      _id: req.params.id,
+      userId: req.auth!.userId,
+    });
+    if (!deleted) throw new AppError(404, 'NOT_FOUND', 'Notification not found');
+    res.json({ ok: true, deletedId: String(deleted._id) });
+  });
+
+  router.delete('/notifications', async (req, res) => {
+    const role = req.query.role;
+    const filter: Record<string, unknown> = { userId: req.auth!.userId };
+    if (role === 'guest' || role === 'host') {
+      filter.recipientRole = role;
+    }
+    const result = await NotificationModel.deleteMany(filter);
+    res.json({ ok: true, deletedCount: result.deletedCount || 0 });
+  });
+
   router.post('/devices/push-token', async (req, res) => {
     const expoPushToken = String(req.body?.expoPushToken || '');
     const platform = (req.body?.platform || 'android') as 'ios' | 'android' | 'web';
@@ -293,6 +321,16 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
       { upsert: true, new: true }
     );
     res.status(201).json({ deviceToken: record });
+  });
+
+  router.delete('/devices/push-token', async (req, res) => {
+    const expoPushToken = String(req.body?.expoPushToken || req.query.expoPushToken || '');
+    if (expoPushToken) {
+      await DeviceTokenModel.deleteOne({ userId: req.auth!.userId, expoPushToken });
+    } else {
+      await DeviceTokenModel.deleteMany({ userId: req.auth!.userId });
+    }
+    res.json({ ok: true });
   });
 
   router.post('/media/upload-signature', async (req, res) => {

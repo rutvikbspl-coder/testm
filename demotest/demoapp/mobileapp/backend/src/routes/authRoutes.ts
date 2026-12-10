@@ -11,7 +11,9 @@ import {
   signRefreshToken,
 } from '../middleware/auth';
 import { AuditLogModel } from '../models/Booking';
+import { ApartmentModel } from '../models/Apartment';
 import { HostProfileModel } from '../models/HostProfile';
+import { DeviceTokenModel, NotificationModel, WishlistModel } from '../models/Social';
 import { OtpChallengeModel, SessionModel, UserModel } from '../models/User';
 import { sendEmailViaBrevo } from '../services/emailService';
 
@@ -268,11 +270,15 @@ authRouter.post('/refresh', async (req, res) => {
 
 authRouter.post('/logout', requireAuth, async (req, res) => {
   const refreshToken = String(req.body?.refreshToken || '');
+  const expoPushToken = String(req.body?.expoPushToken || '').trim();
   if (refreshToken) {
     await SessionModel.updateOne(
       { userId: req.auth!.userId, refreshTokenHash: hashToken(refreshToken) },
       { $set: { revokedAt: new Date() } }
     );
+  }
+  if (expoPushToken) {
+    await DeviceTokenModel.deleteOne({ userId: req.auth!.userId, expoPushToken });
   }
   res.json({ ok: true });
 });
@@ -327,25 +333,98 @@ authRouter.patch('/me', requireAuth, async (req, res) => {
   res.json({ user: updated ? { ...updated, hostProfile } : null });
 });
 
-authRouter.delete('/me', requireAuth, async (req, res) => {
-  await UserModel.findByIdAndUpdate(req.auth!.userId, {
+export async function performAccountDeletion(userId: string, actorRole: string) {
+  await UserModel.findByIdAndUpdate(userId, {
     $set: {
       status: 'deleted',
       name: 'Deleted User',
+      email: `deleted_${userId}@deleted.bistroandbed.local`,
       phone: '',
+      city: '',
+      avatarUrl: '',
+      pushOptIn: false,
+      marketingOptIn: false,
     },
+    $unset: { kycVerification: 1 },
   });
-  await SessionModel.updateMany(
-    { userId: req.auth!.userId },
-    { $set: { revokedAt: new Date() } }
-  );
-  await AuditLogModel.create({
-    actorUserId: req.auth!.userId,
-    actorRole: req.auth!.roles.join(','),
-    action: 'ACCOUNT_DELETED',
-    entityType: 'User',
-    entityId: req.auth!.userId,
+  await Promise.all([
+    SessionModel.updateMany({ userId }, { $set: { revokedAt: new Date() } }),
+    DeviceTokenModel.deleteMany({ userId }),
+    WishlistModel.deleteMany({ userId }),
+    NotificationModel.deleteMany({ userId }),
+    ApartmentModel.updateMany({ hostUserId: userId }, { $set: { status: 'paused' } }),
+    AuditLogModel.create({
+      actorUserId: userId,
+      actorRole,
+      action: 'ACCOUNT_DELETED',
+      entityType: 'User',
+      entityId: userId,
+    }),
+  ]);
+}
+
+authRouter.delete('/me', requireAuth, async (req, res) => {
+  await performAccountDeletion(req.auth!.userId, req.auth!.roles.join(','));
+  res.json({ ok: true, deletedAt: new Date().toISOString() });
+});
+
+// Public Web Account Deletion endpoints (required for Google Play Store external URL)
+authRouter.post('/public-delete/request', async (req, res) => {
+  const parsed = otpRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Valid account email is required');
+  }
+  const email = parsed.data.email.toLowerCase().trim();
+  const user = await UserModel.findOne({ email, status: 'active' }).select('_id email').lean();
+  if (!user) {
+    throw new AppError(404, 'USER_NOT_FOUND', 'No active account found for this email');
+  }
+  const code =
+    env.nodeEnv === 'production'
+      ? String(Math.floor(100000 + Math.random() * 899999))
+      : '123456';
+  await OtpChallengeModel.create({
+    email,
+    codeHash: hashToken(code),
+    expiresAt: new Date(Date.now() + 10 * 60 * 1000),
   });
-  res.json({ ok: true });
+  const delivery = await sendEmailViaBrevo({
+    toEmail: email,
+    subject: 'Confirm Bistro & Bed Account Deletion',
+    htmlContent: `<p>Your Bistro & Bed account deletion verification code is <strong>${code}</strong>. Enter this code to permanently delete your personal data.</p>`,
+  });
+  res.json({
+    ok: true,
+    email,
+    deliveredVia: delivery.deliveredVia,
+    ...(env.nodeEnv !== 'production' ? { devOtpHint: code } : {}),
+  });
+});
+
+authRouter.post('/public-delete/confirm', async (req, res) => {
+  const schema = z.object({ email: z.string().email(), code: z.string().length(6) });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Email and 6-digit verification code required');
+  }
+  const email = parsed.data.email.toLowerCase().trim();
+  const challenge = await OtpChallengeModel.findOne({
+    email,
+    consumedAt: { $exists: false },
+  }).sort({ createdAt: -1 });
+  if (!challenge || challenge.expiresAt.getTime() <= Date.now()) {
+    throw new AppError(400, 'OTP_EXPIRED', 'Verification code missing or expired');
+  }
+  if (challenge.codeHash !== hashToken(parsed.data.code)) {
+    throw new AppError(401, 'OTP_INVALID', 'Invalid verification code');
+  }
+  const user = await UserModel.findOne({ email, status: 'active' });
+  if (!user) {
+    throw new AppError(404, 'USER_NOT_FOUND', 'Active account not found');
+  }
+  challenge.consumedAt = new Date();
+  await challenge.save();
+  await performAccountDeletion(String(user._id), user.roles.join(','));
+  res.json({ ok: true, deletedAt: new Date().toISOString() });
 });
 

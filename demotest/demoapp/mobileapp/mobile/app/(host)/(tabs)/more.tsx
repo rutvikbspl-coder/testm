@@ -23,6 +23,7 @@ export default function HostMoreScreen() {
     currentUser,
     switchRole,
     logout,
+    deleteAccountLive,
     conversations,
     updateProfile,
     updateHostProfile,
@@ -48,6 +49,7 @@ export default function HostMoreScreen() {
   const [tplTitle, setTplTitle] = useState('');
   const [tplBody, setTplBody] = useState('');
   const [notice, setNotice] = useState<string | undefined>();
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
 
   return (
     <ScreenWrapper padded={false} keyboardAvoid>
@@ -270,13 +272,16 @@ export default function HostMoreScreen() {
         ) : null}
 
         <Card style={styles.supportCard}>
-          <Text style={styles.supportTitle}>External Support Contact (Option 1)</Text>
+          <Text style={styles.supportTitle}>Support, Privacy &amp; Compliance</Text>
           <Text style={styles.supportText}>
             {BrandMeta.supportEmail} • {BrandMeta.supportPhone}
           </Text>
           <Text style={styles.supportHint}>
-            Owner verification & payout exceptions are handled via secure operational review outside the app in Option 1.
+            Owner verification &amp; payout compliance details are available in our Privacy Policy &amp; Terms.
           </Text>
+          <TouchableOpacity onPress={() => router.push('/(auth)/legal')} style={{ marginTop: 8 }}>
+            <Text style={styles.legalLink}>Privacy Policy, Terms &amp; Account Deletion Info</Text>
+          </TouchableOpacity>
         </Card>
 
         <Button
@@ -290,7 +295,7 @@ export default function HostMoreScreen() {
         />
 
         <Button
-          title="Log Out / Switch Demo Role"
+          title={appMode === 'live' ? 'Log Out' : 'Log Out / Switch Demo Role'}
           variant="outline"
           icon="log-out-outline"
           onPress={() => {
@@ -298,6 +303,46 @@ export default function HostMoreScreen() {
             router.replace('/(auth)/welcome');
           }}
         />
+
+        {deleteConfirm ? (
+          <Card style={styles.deleteCard}>
+            <Text style={styles.deleteTitle}>Permanently Delete Owner Account?</Text>
+            <Text style={styles.deleteSub}>
+              This pauses your listings and permanently removes your personal details, KYC
+              documents, sessions, notifications, and push tokens.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+              <Button
+                title="Cancel"
+                variant="outline"
+                size="sm"
+                onPress={() => setDeleteConfirm(false)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Delete Forever"
+                variant="danger"
+                size="sm"
+                onPress={async () => {
+                  try {
+                    await deleteAccountLive();
+                    router.replace('/(auth)/welcome');
+                  } catch {
+                    showToast('Delete Failed', 'Unable to delete account right now.', 'danger');
+                  }
+                }}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </Card>
+        ) : (
+          <Button
+            title="Delete Account"
+            variant="ghost"
+            icon="trash-outline"
+            onPress={() => setDeleteConfirm(true)}
+          />
+        )}
       </View>
     </ScreenWrapper>
   );
@@ -352,4 +397,8 @@ const styles = StyleSheet.create({
   supportTitle: { ...Typography.bodySemi, color: BrandColors.deepNavy },
   supportText: { ...Typography.caption, color: SemanticColors.textSecondary, marginTop: 4 },
   supportHint: { ...Typography.caption, color: SemanticColors.textMuted, marginTop: 4 },
+  legalLink: { ...Typography.bodySemi, color: BrandColors.warmGoldDark },
+  deleteCard: { borderColor: SemanticColors.danger, backgroundColor: SemanticColors.dangerSoft },
+  deleteTitle: { ...Typography.h3, color: SemanticColors.danger },
+  deleteSub: { ...Typography.caption, color: BrandColors.charcoal, marginTop: 4 },
 });

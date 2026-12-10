@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import axios from 'axios';
 import { env } from '../config/env';
 import { DeviceTokenModel } from '../models/Social';
+import { UserModel } from '../models/User';
 
 const localUploadedMedia = new Map<string, { buffer: Buffer; mimeType: string; fileName: string }>();
 
@@ -97,38 +98,65 @@ export function getLocalUploadedMedia(id: string) {
 }
 
 /**
- * Dispatches push notifications to a user's registered Expo device tokens.
+ * Dispatches real background push notifications via Expo Push API to a user's
+ * registered mobile device tokens (when pushOptIn is enabled and account is active).
  */
 export async function sendExpoPushToUser(params: {
   userId: string;
   title: string;
   body: string;
   deepLink: string;
+  channelId?: 'default' | 'messages' | 'bookings';
 }): Promise<{ sentCount: number; mode: 'expo' | 'local_mock' }> {
-  const tokens = await DeviceTokenModel.find({ userId: params.userId }).lean();
-  if (tokens.length === 0) {
+  const user = await UserModel.findById(params.userId).select('pushOptIn status').lean();
+  if (!user || user.status !== 'active' || user.pushOptIn === false) {
     return { sentCount: 0, mode: 'local_mock' };
   }
 
-  if (!env.expoAccessToken && env.nodeEnv !== 'production') {
-    return { sentCount: tokens.length, mode: 'local_mock' };
+  const tokens = await DeviceTokenModel.find({ userId: params.userId }).lean();
+  const validTokens = tokens.filter((t) =>
+    /^(ExponentPushToken|ExpoPushToken)\[[^\]]+\]$/.test(t.expoPushToken)
+  );
+  if (validTokens.length === 0) {
+    return { sentCount: 0, mode: 'local_mock' };
   }
 
-  const messages = tokens.map((t) => ({
+  const messages = validTokens.map((t) => ({
     to: t.expoPushToken,
     sound: 'default',
+    priority: 'high',
+    channelId: params.channelId || 'default',
     title: params.title,
     body: params.body,
     data: { deepLink: params.deepLink },
   }));
 
-  await axios.post('https://exp.host/--/api/v2/push/send', messages, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(env.expoAccessToken ? { Authorization: `Bearer ${env.expoAccessToken}` } : {}),
-    },
-    timeout: 8000,
-  });
+  try {
+    const response = await axios.post<{
+      data?: Array<{ status?: string; details?: { error?: string } }>;
+    }>('https://exp.host/--/api/v2/push/send', messages, {
+      headers: {
+        Accept: 'application/json',
+        'Accept-encoding': 'gzip, deflate',
+        'Content-Type': 'application/json',
+        ...(env.expoAccessToken ? { Authorization: `Bearer ${env.expoAccessToken}` } : {}),
+      },
+      timeout: 8000,
+    });
 
-  return { sentCount: messages.length, mode: 'expo' };
+    const tickets = response.data?.data || [];
+    const staleTokens: string[] = [];
+    tickets.forEach((ticket, idx) => {
+      if (ticket?.status === 'error' && ticket.details?.error === 'DeviceNotRegistered') {
+        const tok = validTokens[idx]?.expoPushToken;
+        if (tok) staleTokens.push(tok);
+      }
+    });
+    if (staleTokens.length > 0) {
+      await DeviceTokenModel.deleteMany({ expoPushToken: { $in: staleTokens } });
+    }
+    return { sentCount: validTokens.length, mode: 'expo' };
+  } catch {
+    return { sentCount: 0, mode: 'local_mock' };
+  }
 }

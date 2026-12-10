@@ -17,12 +17,17 @@ import { formatInrFromPaise } from '../../src/utils/format';
 
 export default function HostNotificationsScreen() {
   const {
+    appMode,
     notifications,
     bookings,
     conversations,
     currentUser,
     markNotificationRead,
     markAllNotificationsRead,
+    clearNotification,
+    clearAllNotifications,
+    pushPermissionStatus,
+    enableBackgroundPushNotifications,
     triggerDemoReminder,
     scheduleBackgroundTestNotification,
   } = useAppState();
@@ -50,13 +55,26 @@ export default function HostNotificationsScreen() {
         subtitle="Real-time stay reminders & Admin Escrow updates"
         onBack={() => router.back()}
         rightAction={
-          hasUnread ? (
-            <Button
-              title="Mark All Read"
-              size="sm"
-              variant="outline"
-              onPress={() => markAllNotificationsRead('host')}
-            />
+          list.length > 0 ? (
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {hasUnread ? (
+                <Button
+                  title="Mark Read"
+                  size="sm"
+                  variant="outline"
+                  onPress={() => markAllNotificationsRead('host')}
+                />
+              ) : null}
+              <Button
+                title="Clear All"
+                size="sm"
+                variant="ghost"
+                onPress={() => {
+                  clearAllNotifications('host');
+                  setNotice('All owner notifications cleared.');
+                }}
+              />
+            </View>
           ) : undefined
         }
       />
@@ -66,7 +84,12 @@ export default function HostNotificationsScreen() {
         ) : null}
 
         <Card style={styles.simCard}>
-          <Text style={styles.simTitle}>Active Owner Reminders</Text>
+          <View style={styles.topRow}>
+            <Text style={styles.simTitle}>Active Owner Reminders &amp; Push</Text>
+            <Text style={styles.pushPill}>
+              {pushPermissionStatus === 'granted' ? 'Push Active ✓' : 'Push Off'}
+            </Text>
+          </View>
           <Text style={styles.simLine}>
             • Pending Approvals: {pendingReq.length} | Active In-House: {inHouse.length} | Unread Messages: {unreadMsgs}
           </Text>
@@ -74,36 +97,59 @@ export default function HostNotificationsScreen() {
             • Admin Escrow Held ({held8h.length} stays):{' '}
             {formatInrFromPaise(held8h.reduce((s, b) => s + b.hostPayablePaise, 0))} net releasing +8h post checkout
           </Text>
-          <Text style={styles.simSub}>Demo: Trigger Showcase Reminder Notification</Text>
-          <View style={styles.triggerRow}>
-            {(
-              [
-                ['checkin', 'Arrival'],
-                ['checkout', 'Check-Out'],
-                ['payout_8h', '8h Payout'],
-                ['request', 'Request'],
-              ] as const
-            ).map(([preset, label]) => (
-              <TouchableOpacity
-                key={preset}
-                onPress={() => {
-                  triggerDemoReminder('host', preset);
-                  setNotice(`Triggered "${label}" reminder alert.`);
+          {appMode === 'demo' ? (
+            <>
+              <Text style={styles.simSub}>Demo: Trigger Showcase Reminder Notification</Text>
+              <View style={styles.triggerRow}>
+                {(
+                  [
+                    ['checkin', 'Arrival'],
+                    ['checkout', 'Check-Out'],
+                    ['payout_8h', '8h Payout'],
+                    ['request', 'Request'],
+                  ] as const
+                ).map(([preset, label]) => (
+                  <TouchableOpacity
+                    key={preset}
+                    onPress={() => {
+                      triggerDemoReminder('host', preset);
+                      setNotice(`Triggered "${label}" reminder alert.`);
+                    }}
+                    style={styles.triggerChip}
+                  >
+                    <Text style={styles.triggerText}>+ {label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </>
+          ) : null}
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+            {pushPermissionStatus !== 'granted' ? (
+              <Button
+                title="Enable Background Push"
+                size="sm"
+                variant="gold"
+                icon="notifications"
+                onPress={async () => {
+                  const st = await enableBackgroundPushNotifications();
+                  setNotice(
+                    st === 'granted'
+                      ? 'Background push notifications enabled for this device.'
+                      : 'Allow notifications in device settings to receive background alerts.'
+                  );
                 }}
-                style={styles.triggerChip}
-              >
-                <Text style={styles.triggerText}>+ {label}</Text>
-              </TouchableOpacity>
-            ))}
+                style={{ flex: 1 }}
+              />
+            ) : null}
+            <Button
+              title="Test Background Push (3s)"
+              size="sm"
+              variant="primary"
+              icon="notifications-outline"
+              onPress={() => scheduleBackgroundTestNotification('host')}
+              style={{ flex: 1 }}
+            />
           </View>
-          <Button
-            title="Test Mobile Background Push (2.5s delay)"
-            size="sm"
-            variant="primary"
-            icon="notifications-outline"
-            onPress={() => scheduleBackgroundTestNotification('host')}
-            style={{ marginTop: 6 }}
-          />
         </Card>
 
         {list.length === 0 ? (
@@ -140,6 +186,17 @@ export default function HostNotificationsScreen() {
                   <View style={styles.topRow}>
                     <Text style={styles.title}>{item.title}</Text>
                     {!item.read ? <View style={styles.dot} /> : null}
+                    <TouchableOpacity
+                      onPress={() => {
+                        clearNotification(item.id);
+                        setNotice('Notification removed.');
+                      }}
+                      hitSlop={8}
+                      style={styles.clearBtn}
+                      accessibilityLabel="Clear notification"
+                    >
+                      <Ionicons name="close-circle-outline" size={18} color={SemanticColors.textMuted} />
+                    </TouchableOpacity>
                   </View>
                   <Text style={styles.desc}>{item.body}</Text>
                   <Text style={styles.time}>{item.createdAt} • Tap to open</Text>
@@ -188,6 +245,16 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: BrandColors.warmGold,
     marginLeft: 8,
+  },
+  clearBtn: { marginLeft: 8, padding: 2 },
+  pushPill: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: BrandColors.warmGoldDark,
+    backgroundColor: BrandColors.warmGoldSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
   },
   desc: { ...Typography.body, color: SemanticColors.textSecondary, marginTop: 3 },
   time: { ...Typography.caption, color: SemanticColors.textMuted, marginTop: 5 },

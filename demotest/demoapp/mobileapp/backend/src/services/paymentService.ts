@@ -11,6 +11,7 @@ import {
   WebhookEventModel,
 } from '../models/Finance';
 import { NotificationModel } from '../models/Social';
+import { sendExpoPushToUser } from './mediaPushService';
 
 export function verifyRazorpaySignature(
   orderId: string,
@@ -270,7 +271,17 @@ export async function recordPaymentOutcome(params: {
       resultBookingId = String(booking._id);
     });
 
-    return BookingModel.findById(resultBookingId);
+    const updatedBooking = await BookingModel.findById(resultBookingId);
+    if (updatedBooking) {
+      void sendExpoPushToUser({
+        userId: String(updatedBooking.guestUserId),
+        title: `Booking Confirmed • ${updatedBooking.reference}`,
+        body: 'Payment captured and check-in instructions are now available.',
+        deepLink: `/(guest)/booking/${updatedBooking._id}`,
+        channelId: 'bookings',
+      }).catch(() => undefined);
+    }
+    return updatedBooking;
   } finally {
     await session.endSession();
   }

@@ -10,6 +10,7 @@ import { authRouter } from './routes/authRoutes';
 import { guestRouter } from './routes/guestRoutes';
 import { hostRouter } from './routes/hostRoutes';
 import { adminRouter } from './routes/adminRoutes';
+import { complianceRouter } from './routes/compliancePages';
 import { createSocialRouter } from './routes/socialRoutes';
 
 export function createRoamverlyServer() {
@@ -56,6 +57,7 @@ export function createRoamverlyServer() {
     });
   });
 
+  app.use('/', complianceRouter);
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1', guestRouter);
   app.use('/api/v1/host', hostRouter);

@@ -33,6 +33,7 @@ export function resolveLocalDevUrl(rawUrl: string): string {
 const API_BASE_URL = resolveLocalDevUrl(
   process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000/api/v1'
 );
+export const PUBLIC_WEB_BASE_URL = API_BASE_URL.replace(/\/api\/v1\/?$/i, '');
 const ACCESS_TOKEN_KEY = 'roamverly_access_token';
 const REFRESH_TOKEN_KEY = 'roamverly_refresh_token';
 
@@ -128,9 +129,12 @@ export const roamverlyApi = {
   }) => apiClient.post('/auth/otp/verify', payload),
   adminLogin: (email: string, password: string) =>
     apiClient.post('/auth/admin/login', { email, password }),
-  logoutSession: async () => {
+  logoutSession: async (expoPushToken?: string | null) => {
     const refreshToken = await getStoredItem(REFRESH_TOKEN_KEY);
-    return apiClient.post('/auth/logout', { refreshToken });
+    return apiClient.post('/auth/logout', {
+      refreshToken,
+      ...(expoPushToken ? { expoPushToken } : {}),
+    });
   },
   getMe: () => apiClient.get('/auth/me'),
   updateMe: (patch: Record<string, unknown>) => apiClient.patch('/auth/me', patch),
@@ -230,8 +234,15 @@ export const roamverlyApi = {
   getNotifications: () => apiClient.get('/notifications'),
   markNotificationRead: (id: string) => apiClient.patch(`/notifications/${id}/read`),
   markAllNotificationsRead: () => apiClient.patch('/notifications/read-all'),
+  deleteNotification: (id: string) => apiClient.delete(`/notifications/${id}`),
+  clearNotifications: (role?: 'guest' | 'host') =>
+    apiClient.delete('/notifications', { params: role ? { role } : undefined }),
   registerPushToken: (expoPushToken: string, platform: 'ios' | 'android' | 'web') =>
     apiClient.post('/devices/push-token', { expoPushToken, platform }),
+  unregisterPushToken: (expoPushToken?: string | null) =>
+    apiClient.delete('/devices/push-token', {
+      data: expoPushToken ? { expoPushToken } : undefined,
+    }),
   getUploadSignature: (folder?: string) =>
     apiClient.post('/media/upload-signature', { folder }),
   uploadMediaAsset: (payload: { dataUri: string; folder?: string; fileName?: string }) =>

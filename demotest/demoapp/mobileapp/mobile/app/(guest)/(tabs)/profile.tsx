@@ -34,6 +34,8 @@ export default function GuestProfileScreen() {
     updateProfile,
     switchRole,
     scheduleBackgroundTestNotification,
+    enableBackgroundPushNotifications,
+    pushPermissionStatus,
     logout,
     deleteAccountLive,
     savedIds,
@@ -365,11 +367,19 @@ export default function GuestProfileScreen() {
             <Text style={styles.prefLabel}>Push alerts (bookings & messages)</Text>
             <Switch
               value={currentUser?.pushOptIn ?? true}
-              onValueChange={(val) => updateProfile({ pushOptIn: val })}
+              onValueChange={(val) => {
+                updateProfile({ pushOptIn: val });
+                if (val) {
+                  void enableBackgroundPushNotifications();
+                }
+              }}
               trackColor={{ false: '#CBD5E1', true: BrandColors.warmGold }}
               thumbColor={BrandColors.deepNavy}
             />
           </View>
+          <Text style={styles.supportText}>
+            Device Push Status: {pushPermissionStatus === 'granted' ? 'Active (works when app closed)' : 'Tap Enable in Notifications or toggle above'}
+          </Text>
           <View style={styles.prefRow}>
             <Text style={styles.prefLabel}>Opted-in stay offers</Text>
             <Switch
@@ -394,21 +404,26 @@ export default function GuestProfileScreen() {
           <Text style={styles.supportText}>
             Platform Support: {BrandMeta.supportEmail} • {BrandMeta.supportPhone}
           </Text>
-          <TouchableOpacity onPress={() => setShowLegal((v) => !v)} style={{ marginTop: 8 }}>
+          <TouchableOpacity onPress={() => router.push('/(auth)/legal')} style={{ marginTop: 8 }}>
             <Text style={styles.linkText}>
-              {showLegal ? 'Hide Privacy & Terms Summary' : 'View Privacy Policy & Terms'}
+              Open Privacy Policy, Terms &amp; Account Deletion Info
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => setShowLegal((v) => !v)} style={{ marginTop: 6 }}>
+            <Text style={styles.supportText}>
+              {showLegal ? 'Hide Quick Summary' : 'Show Data Safety Summary'}
             </Text>
           </TouchableOpacity>
           {showLegal ? (
             <Text style={styles.legalBody}>
-              Bistro &amp; Bed stores booking snapshots, encrypted verification references, and audit logs.
-              In demo mode, sample records are isolated from production payments.
+              Bistro &amp; Bed encrypts verification sessions, processes payments via Razorpay, and
+              stores only necessary booking, chat, and notification data.
             </Text>
           ) : null}
         </Card>
 
         <Button
-          title="Log Out / Switch Demo Role"
+          title={appMode === 'live' ? 'Log Out' : 'Log Out / Switch Demo Role'}
           variant="outline"
           icon="log-out-outline"
           onPress={() => {
@@ -419,9 +434,11 @@ export default function GuestProfileScreen() {
 
         {deleteConfirm ? (
           <Card style={styles.deleteCard}>
-            <Text style={styles.deleteTitle}>Confirm Demo Account Deletion?</Text>
+            <Text style={styles.deleteTitle}>Permanently Delete Your Account?</Text>
             <Text style={styles.deleteSub}>
-              In production, account deletion anonymizes PII while retaining statutory financial ledger records.
+              This permanently removes or anonymizes your profile, KYC documents, saved stays,
+              notifications, push tokens, and active sessions (statutory tax ledger records are
+              retained in anonymized form).
             </Text>
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
               <Button
@@ -432,7 +449,7 @@ export default function GuestProfileScreen() {
                 style={{ flex: 1 }}
               />
               <Button
-                title={appMode === 'live' ? 'Confirm Delete Account' : 'Delete Demo Session'}
+                title="Delete Forever"
                 variant="danger"
                 size="sm"
                 onPress={async () => {
@@ -451,6 +468,7 @@ export default function GuestProfileScreen() {
           <Button
             title="Delete Account"
             variant="ghost"
+            icon="trash-outline"
             onPress={() => setDeleteConfirm(true)}
           />
         )}

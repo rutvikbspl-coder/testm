@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import { router } from 'expo-router';
 import {
   clearAuthTokens,
@@ -11,6 +12,12 @@ import {
   disconnectRoamverlySocket,
   joinConversationRoom,
 } from '../services/socket';
+import {
+  PushPermissionState,
+  registerForExpoPushTokenAsync,
+  scheduleLocalOsNotification,
+  subscribePushNotificationTaps,
+} from '../utils/pushNotifications';
 import {
   AccessMethod,
   ApartmentListing,
@@ -173,6 +180,9 @@ interface AppStateContextValue {
   ) => void;
   dismissToast: () => void;
   scheduleBackgroundTestNotification: (recipientRole?: 'guest' | 'host') => void;
+  expoPushToken: string | null;
+  pushPermissionStatus: PushPermissionState;
+  enableBackgroundPushNotifications: () => Promise<PushPermissionState>;
 
   // Auth & Role
   loginAsDemoRole: (role: UserRole) => void;
@@ -369,6 +379,8 @@ interface AppStateContextValue {
   markConversationRead: (conversationId: string, explicitRole?: 'guest' | 'host') => void;
   markNotificationRead: (notificationId: string) => void;
   markAllNotificationsRead: (role: 'guest' | 'host') => void;
+  clearNotification: (notificationId: string) => void;
+  clearAllNotifications: (role: 'guest' | 'host') => void;
   notifyOwnerOfGuestInterest: (params: {
     type: 'view' | 'search';
     apartmentId: string;
@@ -412,6 +424,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [zeroCommissionDemo, setZeroCommissionDemo] = useState<boolean>(false);
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean>(false);
   const [activeToast, setActiveToast] = useState<ToastMessage | null>(null);
+  const [expoPushToken, setExpoPushToken] = useState<string | null>(null);
+  const [pushPermissionStatus, setPushPermissionStatus] = useState<PushPermissionState>('unavailable');
   const [isLoadingApartments, setIsLoadingApartments] = useState<boolean>(
     process.env.EXPO_PUBLIC_APP_MODE !== 'demo'
   );
@@ -751,6 +765,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
       showToast(title, body, 'warning', deepLink);
 
+      void scheduleLocalOsNotification({
+        title,
+        body,
+        deepLink,
+        channelId: role === 'host' ? 'bookings' : 'default',
+      });
+
       if (
         typeof window !== 'undefined' &&
         'Notification' in window &&
@@ -763,6 +784,42 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }, 2500);
+    if (Platform.OS !== 'web') {
+      const sample = bookings[0];
+      const deepLink =
+        role === 'host'
+          ? sample
+            ? `/(host)/booking/${sample.id}`
+            : '/(host)/notifications'
+          : sample
+          ? `/(guest)/booking/${sample.id}`
+          : '/(guest)/notifications';
+      void scheduleLocalOsNotification({
+        title:
+          role === 'host'
+            ? `Owner Alert • ${sample?.reference || 'Bistro & Bed'}`
+            : `Guest Stay Alert • ${sample?.apartmentTitle || 'Bistro & Bed'}`,
+        body:
+          role === 'host'
+            ? 'Background notification check: Owner stay & payout updates work even when minimized.'
+            : 'Background notification check: Your booking & chat updates work even when closed.',
+        deepLink,
+        delaySeconds: 3,
+        channelId: 'bookings',
+      });
+    }
+  };
+
+  const enableBackgroundPushNotifications = async (): Promise<PushPermissionState> => {
+    const res = await registerForExpoPushTokenAsync();
+    setPushPermissionStatus(res.status);
+    if (res.token) {
+      setExpoPushToken(res.token);
+      if (appMode === 'live' && currentUser && !currentUser.isDemo) {
+        void roamverlyApi.registerPushToken(res.token, res.platform).catch(() => undefined);
+      }
+    }
+    return res.status;
   };
 
   const refreshLiveApartments = async (params?: {
@@ -993,6 +1050,42 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
+    return subscribePushNotificationTaps((deepLink) => {
+      try {
+        router.push(deepLink as never);
+      } catch {
+        // Ignore invalid deep link
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser || appMode !== 'live' || currentUser.isDemo || currentUser.pushOptIn === false) {
+      return;
+    }
+    let active = true;
+    void registerForExpoPushTokenAsync().then((res) => {
+      if (!active) return;
+      setPushPermissionStatus(res.status);
+      if (res.token) {
+        setExpoPushToken(res.token);
+        void roamverlyApi.registerPushToken(res.token, res.platform).catch(() => undefined);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [appMode, currentUser?.id, currentUser?.pushOptIn]);
+
+  useEffect(() => {
+    conversations.forEach((c) => {
+      if (/^[a-f\d]{24}$/i.test(c.id)) {
+        joinConversationRoom(c.id);
+      }
+    });
+  }, [conversations.length]);
+
+  useEffect(() => {
     if (appMode !== 'live' || !currentUser) {
       disconnectRoamverlySocket();
       return;
@@ -1004,17 +1097,25 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       if (!token || !mounted) return;
       const sock = connectRoamverlySocket(token);
       conversations.forEach((c) => joinConversationRoom(c.id));
-      sock.on('owner:notification', (incoming: Record<string, any>) => {
+
+      const handleIncomingNotif = (
+        incoming: Record<string, any>,
+        defaultRole: 'guest' | 'host'
+      ) => {
         const notifId = String(incoming._id || `notif_sock_${Date.now()}`);
+        const role: 'guest' | 'host' =
+          incoming.recipientRole === 'host' || defaultRole === 'host' ? 'host' : 'guest';
         const mapped: NotificationItem = {
           id: notifId,
-          recipientRole: 'host',
+          recipientRole: role,
           category: incoming.category || 'booking',
-          title: incoming.title || 'New Guest Activity',
-          body: incoming.body || 'A guest showed interest in your property.',
+          title: incoming.title || 'New Alert',
+          body: incoming.body || 'You have a new update.',
           createdAt: 'Just now',
           read: false,
-          deepLink: incoming.deepLink || '/(host)/notifications',
+          deepLink:
+            incoming.deepLink ||
+            (role === 'host' ? '/(host)/notifications' : '/(guest)/notifications'),
         };
         setNotifications((prev) => {
           if (prev.some((n) => n.id === notifId)) return prev;
@@ -1022,33 +1123,60 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         });
         showToast(mapped.title, mapped.body, 'info', mapped.deepLink);
         triggerMobileBrowserPush(mapped.title, mapped.body);
+      };
+
+      sock.off('owner:notification');
+      sock.off('notification:new');
+      sock.off('chat:message');
+      sock.on('connect', () => {
+        conversations.forEach((c) => joinConversationRoom(c.id));
+      });
+      sock.on('owner:notification', (incoming: Record<string, any>) => {
+        handleIncomingNotif(incoming, 'host');
+      });
+      sock.on('notification:new', (incoming: Record<string, any>) => {
+        handleIncomingNotif(incoming, activeRole === 'host' ? 'host' : 'guest');
       });
       sock.on('chat:message', (incoming: Record<string, any>) => {
         const convId = String(incoming.conversationId || '');
         if (!convId) return;
-        setConversations((prev) =>
-          prev.map((c) => {
+        const msgId = String(incoming._id || Date.now());
+        setConversations((prev) => {
+          const existsConv = prev.some((c) => c.id === convId);
+          if (!existsConv) {
+            void roamverlyApi.getConversations().then((res) => {
+              if (Array.isArray(res?.data?.items)) {
+                setConversations(res.data.items.map(mapApiConversationToThread));
+              }
+            }).catch(() => undefined);
+            return prev;
+          }
+          return prev.map((c) => {
             if (c.id !== convId) return c;
-            if (c.messages.some((m) => m.id === String(incoming._id))) return c;
+            if (c.messages.some((m) => m.id === msgId)) return c;
+            const senderRole: 'guest' | 'host' =
+              incoming.senderRole === 'host' ? 'host' : 'guest';
             return {
               ...c,
               lastMessageAt: incoming.createdAt || new Date().toISOString(),
+              unreadForGuest: senderRole === 'host' ? c.unreadForGuest + 1 : c.unreadForGuest,
+              unreadForHost: senderRole === 'guest' ? c.unreadForHost + 1 : c.unreadForHost,
               messages: [
                 ...c.messages,
                 {
-                  id: String(incoming._id || Date.now()),
+                  id: msgId,
                   conversationId: convId,
-                  senderRole: incoming.senderRole || 'host',
-                  senderName: incoming.senderRole === 'host' ? c.hostName : c.guestName,
+                  senderRole,
+                  senderName: senderRole === 'host' ? c.hostName : c.guestName,
                   text: incoming.text || '',
                   attachmentLabel: incoming.attachmentUrl,
                   createdAt: incoming.createdAt || new Date().toISOString(),
-                  read: true,
+                  read: false,
                 },
               ],
             };
-          })
-        );
+          });
+        });
       });
     })();
 
@@ -1322,9 +1450,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    const tokenToRemove = expoPushToken;
     if (appMode === 'live') {
-      void roamverlyApi.logoutSession().catch(() => undefined);
-      void clearAuthTokens();
+      void roamverlyApi
+        .logoutSession(tokenToRemove)
+        .catch(() => undefined)
+        .finally(() => {
+          void clearAuthTokens();
+        });
       disconnectRoamverlySocket();
       setBookings([]);
       setPayments([]);
@@ -1334,6 +1467,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setNotifications([]);
       setCollections([]);
     }
+    setExpoPushToken(null);
     setCurrentUser(null);
     setActiveRole('guest');
   };
@@ -3834,6 +3968,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     const senderName = currentUser?.name || (senderRole === 'host' ? 'Meera Nair' : 'Aarav Kulkarni');
     const nowIso = new Date().toISOString();
 
+    const tempMsgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     setConversations((prev) =>
       prev.map((c) => {
         if (c.id !== conversationId) return c;
@@ -3845,7 +3980,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           messages: [
             ...c.messages,
             {
-              id: `msg_${Date.now()}`,
+              id: tempMsgId,
               conversationId,
               senderRole,
               senderName,
@@ -3859,7 +3994,40 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       })
     );
     if (appMode === 'live') {
-      void roamverlyApi.sendMessage(conversationId, trimmed, attachmentLabel).catch(() => undefined);
+      void roamverlyApi
+        .sendMessage(conversationId, trimmed, attachmentLabel)
+        .then((res) => {
+          const saved = res.data?.message;
+          if (!saved?._id) return;
+          const persistedId = String(saved._id);
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id !== conversationId
+                ? c
+                : {
+                    ...c,
+                    messages: c.messages.map((m) =>
+                      m.id === tempMsgId
+                        ? { ...m, id: persistedId, createdAt: saved.createdAt || m.createdAt }
+                        : m
+                    ),
+                  }
+            )
+          );
+        })
+        .catch((err) => {
+          const reason =
+            err?.response?.data?.error?.message ||
+            'Unable to deliver message to server right now.';
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id !== conversationId
+                ? c
+                : { ...c, messages: c.messages.filter((m) => m.id !== tempMsgId) }
+            )
+          );
+          showToast('Message Not Sent', reason, 'danger');
+        });
     } else if (senderRole === 'guest') {
       setTimeout(() => {
         const replyIso = new Date().toISOString();
@@ -4084,6 +4252,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const clearNotification = (notificationId: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
+    if (appMode === 'live' && !currentUser?.isDemo && /^[a-f\d]{24}$/i.test(notificationId)) {
+      void roamverlyApi.deleteNotification(notificationId).catch(() => undefined);
+    }
+  };
+
+  const clearAllNotifications = (role: 'guest' | 'host') => {
+    setNotifications((prev) => prev.filter((n) => n.recipientRole !== role));
+    if (appMode === 'live' && !currentUser?.isDemo) {
+      void roamverlyApi.clearNotifications(role).catch(() => undefined);
+    }
+  };
+
   const value = useMemo<AppStateContextValue>(
     () => ({
       appMode,
@@ -4120,6 +4302,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       showToast,
       dismissToast,
       scheduleBackgroundTestNotification,
+      expoPushToken,
+      pushPermissionStatus,
+      enableBackgroundPushNotifications,
       loginAsDemoRole,
       loginWithEmailOtp,
       logout,
@@ -4178,6 +4363,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       markConversationRead,
       markNotificationRead,
       markAllNotificationsRead,
+      clearNotification,
+      clearAllNotifications,
       notifyOwnerOfGuestInterest,
     }),
     [
@@ -4185,6 +4372,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       isLoadingApartments,
       isAuthHydrating,
       liveApiConnected,
+      expoPushToken,
+      pushPermissionStatus,
       currentUser,
       activeRole,
       apartments,

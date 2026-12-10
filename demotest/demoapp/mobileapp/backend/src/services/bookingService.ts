@@ -11,6 +11,7 @@ import {
 } from '../models/Finance';
 import { NotificationModel } from '../models/Social';
 import { UserModel } from '../models/User';
+import { sendExpoPushToUser } from './mediaPushService';
 
 export function enumerateStayNights(checkInDate: string, checkOutDate: string): string[] {
   const start = new Date(`${checkInDate}T00:00:00Z`);
@@ -321,7 +322,18 @@ export async function createBookingWithAtomicHold(params: {
     if (!createdBooking) {
       throw new AppError(500, 'BOOKING_CREATE_FAILED', 'Unable to create booking');
     }
-    return createdBooking;
+    const createdSnapshot: IBooking = createdBooking;
+    void sendExpoPushToUser({
+      userId: String(createdSnapshot.hostUserId),
+      title:
+        createdSnapshot.status === 'awaiting_payment'
+          ? `New Instant Hold • ${createdSnapshot.reference}`
+          : `New Request to Book • ${createdSnapshot.reference}`,
+      body: `${guest.name} requested ${apartment.title} (${createdSnapshot.nights} nights).`,
+      deepLink: `/(host)/booking/${createdSnapshot._id}`,
+      channelId: 'bookings',
+    }).catch(() => undefined);
+    return createdSnapshot;
   } finally {
     await session.endSession();
   }
@@ -431,6 +443,22 @@ export async function hostDecisionOnBooking(params: {
 
       result = booking;
     });
+    if (result) {
+      const updatedSnapshot: IBooking = result;
+      void sendExpoPushToUser({
+        userId: String(updatedSnapshot.guestUserId),
+        title:
+          params.decision === 'accept'
+            ? `Request Accepted • ${updatedSnapshot.reference}`
+            : `Request Declined • ${updatedSnapshot.reference}`,
+        body:
+          params.decision === 'accept'
+            ? 'Complete payment within the deadline to confirm your stay.'
+            : 'The owner declined this request and dates were released.',
+        deepLink: `/(guest)/booking/${updatedSnapshot._id}`,
+        channelId: 'bookings',
+      }).catch(() => undefined);
+    }
     return result;
   } finally {
     await session.endSession();
@@ -544,6 +572,16 @@ export async function verifyCheckOutTimestamp(params: {
 
       result = booking;
     });
+    if (result) {
+      const checkedOutSnapshot: IBooking = result;
+      void sendExpoPushToUser({
+        userId: String(checkedOutSnapshot.hostUserId),
+        title: `Checkout Verified • ${checkedOutSnapshot.reference}`,
+        body: `Payout scheduled for Checkout + ${env.settlementDelayHours} hours.`,
+        deepLink: '/(host)/earnings',
+        channelId: 'bookings',
+      }).catch(() => undefined);
+    }
     return result;
   } finally {
     await session.endSession();
@@ -649,6 +687,16 @@ export async function changeGuestBookingDates(params: {
 
       result = booking;
     });
+    if (result) {
+      const datesSnapshot: IBooking = result;
+      void sendExpoPushToUser({
+        userId: String(datesSnapshot.hostUserId),
+        title: `Dates Updated • ${datesSnapshot.reference}`,
+        body: `Guest updated stay dates to ${params.checkInDate} – ${params.checkOutDate}.`,
+        deepLink: `/(host)/booking/${datesSnapshot._id}`,
+        channelId: 'bookings',
+      }).catch(() => undefined);
+    }
     return result;
   } finally {
     await session.endSession();

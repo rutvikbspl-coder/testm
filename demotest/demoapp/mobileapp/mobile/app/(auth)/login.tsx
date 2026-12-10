@@ -861,6 +861,12 @@ export default function AuthLoginAndSignupScreen() {
 
           {error ? <StatusBanner tone="danger" message={error} onDismiss={() => setError(undefined)} /> : null}
 
+          <TouchableOpacity onPress={() => router.push('/(auth)/legal')} style={{ paddingVertical: 4 }}>
+            <Text style={[styles.helper, { color: BrandColors.warmGoldDark, textAlign: 'center', fontWeight: '700' }]}>
+              By creating an account, you agree to Bistro &amp; Bed Privacy Policy &amp; Terms
+            </Text>
+          </TouchableOpacity>
+
           <Button
             title={
               signupRole === 'host'

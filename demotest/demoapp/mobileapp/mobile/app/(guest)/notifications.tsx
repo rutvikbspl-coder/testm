@@ -16,11 +16,16 @@ import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../s
 
 export default function GuestNotificationsScreen() {
   const {
+    appMode,
     notifications,
     bookings,
     currentUser,
     markNotificationRead,
     markAllNotificationsRead,
+    clearNotification,
+    clearAllNotifications,
+    pushPermissionStatus,
+    enableBackgroundPushNotifications,
     triggerDemoReminder,
     scheduleBackgroundTestNotification,
   } = useAppState();
@@ -49,13 +54,26 @@ export default function GuestNotificationsScreen() {
         subtitle="Stay check-in, payment, chat & review reminders"
         onBack={() => router.back()}
         rightAction={
-          hasUnread ? (
-            <Button
-              title="Mark All Read"
-              size="sm"
-              variant="outline"
-              onPress={() => markAllNotificationsRead('guest')}
-            />
+          list.length > 0 ? (
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {hasUnread ? (
+                <Button
+                  title="Mark Read"
+                  size="sm"
+                  variant="outline"
+                  onPress={() => markAllNotificationsRead('guest')}
+                />
+              ) : null}
+              <Button
+                title="Clear All"
+                size="sm"
+                variant="ghost"
+                onPress={() => {
+                  clearAllNotifications('guest');
+                  setNotice('All guest notifications cleared.');
+                }}
+              />
+            </View>
           ) : undefined
         }
       />
@@ -65,40 +83,68 @@ export default function GuestNotificationsScreen() {
         ) : null}
 
         <Card style={styles.simCard}>
-          <Text style={styles.simTitle}>Live Stay Reminders</Text>
+          <View style={styles.topRow}>
+            <Text style={styles.simTitle}>Live Stay Reminders &amp; Push</Text>
+            <Text style={styles.pushPill}>
+              {pushPermissionStatus === 'granted' ? 'Push Active ✓' : 'Push Off'}
+            </Text>
+          </View>
           <Text style={styles.simLine}>
             • Pending Payment: {awaitingPayment} | Upcoming Check-ins: {confirmedStays} | Pending Reviews: {awaitingReview}
           </Text>
-          <Text style={styles.simSub}>Demo: Trigger Guest Reminder Notification</Text>
-          <View style={styles.triggerRow}>
-            {(
-              [
-                ['checkin', 'Check-in'],
-                ['checkout', 'Check-out'],
-                ['request', 'Pay Hold'],
-                ['payout_8h', 'Review'],
-              ] as const
-            ).map(([preset, label]) => (
-              <TouchableOpacity
-                key={preset}
-                onPress={() => {
-                  triggerDemoReminder('guest', preset);
-                  setNotice(`Triggered "${label}" guest reminder.`);
+          {appMode === 'demo' ? (
+            <>
+              <Text style={styles.simSub}>Demo: Trigger Guest Reminder Notification</Text>
+              <View style={styles.triggerRow}>
+                {(
+                  [
+                    ['checkin', 'Check-in'],
+                    ['checkout', 'Check-out'],
+                    ['request', 'Pay Hold'],
+                    ['payout_8h', 'Review'],
+                  ] as const
+                ).map(([preset, label]) => (
+                  <TouchableOpacity
+                    key={preset}
+                    onPress={() => {
+                      triggerDemoReminder('guest', preset);
+                      setNotice(`Triggered "${label}" guest reminder.`);
+                    }}
+                    style={styles.triggerChip}
+                  >
+                    <Text style={styles.triggerText}>+ {label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </>
+          ) : null}
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+            {pushPermissionStatus !== 'granted' ? (
+              <Button
+                title="Enable Background Push"
+                size="sm"
+                variant="gold"
+                icon="notifications"
+                onPress={async () => {
+                  const st = await enableBackgroundPushNotifications();
+                  setNotice(
+                    st === 'granted'
+                      ? 'Background push notifications enabled for this device.'
+                      : 'Allow notifications in device settings to receive background alerts.'
+                  );
                 }}
-                style={styles.triggerChip}
-              >
-                <Text style={styles.triggerText}>+ {label}</Text>
-              </TouchableOpacity>
-            ))}
+                style={{ flex: 1 }}
+              />
+            ) : null}
+            <Button
+              title="Test Background Push (3s)"
+              size="sm"
+              variant="primary"
+              icon="notifications-outline"
+              onPress={() => scheduleBackgroundTestNotification('guest')}
+              style={{ flex: 1 }}
+            />
           </View>
-          <Button
-            title="Test Mobile Background Push (2.5s delay)"
-            size="sm"
-            variant="primary"
-            icon="notifications-outline"
-            onPress={() => scheduleBackgroundTestNotification('guest')}
-            style={{ marginTop: 6 }}
-          />
         </Card>
 
         {list.length === 0 ? (
@@ -137,6 +183,17 @@ export default function GuestNotificationsScreen() {
                   <View style={styles.topRow}>
                     <Text style={styles.title}>{item.title}</Text>
                     {!item.read ? <View style={styles.dot} /> : null}
+                    <TouchableOpacity
+                      onPress={() => {
+                        clearNotification(item.id);
+                        setNotice('Notification removed.');
+                      }}
+                      hitSlop={8}
+                      style={styles.clearBtn}
+                      accessibilityLabel="Clear notification"
+                    >
+                      <Ionicons name="close-circle-outline" size={18} color={SemanticColors.textMuted} />
+                    </TouchableOpacity>
                   </View>
                   <Text style={styles.desc}>{item.body}</Text>
                   <Text style={styles.time}>{item.createdAt} • Tap to open</Text>
@@ -186,6 +243,16 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: BrandColors.warmGold,
     marginLeft: 8,
+  },
+  clearBtn: { marginLeft: 8, padding: 2 },
+  pushPill: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: BrandColors.warmGoldDark,
+    backgroundColor: BrandColors.warmGoldSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
   },
   desc: { ...Typography.body, color: SemanticColors.textSecondary, marginTop: 3 },
   time: { ...Typography.caption, color: SemanticColors.textMuted, marginTop: 6 },

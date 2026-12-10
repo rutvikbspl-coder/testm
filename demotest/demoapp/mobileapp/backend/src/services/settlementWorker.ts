@@ -8,6 +8,7 @@ import {
 import { HostProfileModel } from '../models/HostProfile';
 import { NotificationModel } from '../models/Social';
 import { expireStaleHolds } from './bookingService';
+import { sendExpoPushToUser } from './mediaPushService';
 import { executeMockRouteSettlement } from './paymentService';
 
 /**
@@ -185,6 +186,13 @@ export async function runSettlementRecoveryPass(now = new Date()): Promise<{
         );
       });
       settledCount += 1;
+      void sendExpoPushToUser({
+        userId: String(booking.hostUserId),
+        title: `Payout Settled • ${booking.reference}`,
+        body: `Transfer initiated to ${hostProfile.payoutBankLabel}.`,
+        deepLink: '/(host)/earnings',
+        channelId: 'bookings',
+      }).catch(() => undefined);
     } finally {
       await session.endSession();
     }

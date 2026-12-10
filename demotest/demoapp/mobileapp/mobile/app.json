@@ -10,10 +10,25 @@
     "primaryColor": "#E91E5A",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.roamverly.app"
+      "bundleIdentifier": "com.roamverly.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Bistro & Bed uses your location to show distance to nearby listed stays.",
+        "NSCameraUsageDescription": "Bistro & Bed uses camera access to capture KYC and property photos.",
+        "NSPhotoLibraryUsageDescription": "Bistro & Bed accesses your photos to upload avatars, stay photos, and ID documents."
+      }
     },
     "android": {
       "package": "com.roamverly.app",
+      "versionCode": 1,
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "POST_NOTIFICATIONS",
+        "VIBRATE",
+        "CAMERA",
+        "READ_MEDIA_IMAGES",
+        "INTERNET"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#0B0D11",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -29,7 +44,23 @@
     "plugins": [
       "expo-router",
       "expo-image",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#E91E5A"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36
+          }
+        }
+      ]
     ],
     "extra": {
       "router": {
