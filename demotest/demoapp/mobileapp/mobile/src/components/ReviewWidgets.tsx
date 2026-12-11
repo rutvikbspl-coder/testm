@@ -23,7 +23,7 @@ export const DEFAULT_CATEGORY_RATINGS: ReviewCategoryRatings = {
 
 export function ReviewCategorySummary({
   reviews,
-  title = 'Airbnb-Style Stay Ratings',
+  title = 'Guest Stay Ratings',
 }: {
   reviews: ReviewItem[];
   title?: string;
@@ -185,7 +185,7 @@ export function ReviewFormCard({
         ))}
       </View>
 
-      <Text style={styles.fieldLabel}>Airbnb Category Ratings</Text>
+      <Text style={styles.fieldLabel}>Stay Category Ratings</Text>
       <View style={styles.catEditorList}>
         {CATEGORY_DEFS.map((cat) => {
           const val = categories[cat.key];

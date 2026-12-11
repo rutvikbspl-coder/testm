@@ -19,12 +19,12 @@ export default function GuestTabsLayout() {
       backBehavior="history"
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: BrandColors.deepNavy,
+        tabBarActiveTintColor: BrandColors.warmGold,
         tabBarInactiveTintColor: SemanticColors.textMuted,
         tabBarStyle: {
           backgroundColor: BrandColors.white,
           borderTopColor: SemanticColors.border,
-          height: 54 + bottomPad,
+          height: 56 + bottomPad,
           paddingBottom: bottomPad,
           paddingTop: 6,
         },
@@ -38,26 +38,26 @@ export default function GuestTabsLayout() {
         name="explore"
         options={{
           title: 'Explore',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="compass-outline" size={size} color={String(color)} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'search' : 'search-outline'} size={size} color={String(color)} />
           ),
         }}
       />
       <Tabs.Screen
         name="saved"
         options={{
-          title: 'Saved',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="heart-outline" size={size} color={String(color)} />
+          title: 'Wishlists',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'heart' : 'heart-outline'} size={size} color={String(color)} />
           ),
         }}
       />
       <Tabs.Screen
         name="bookings"
         options={{
-          title: 'Bookings',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="calendar-outline" size={size} color={String(color)} />
+          title: 'Trips',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'compass' : 'compass-outline'} size={size} color={String(color)} />
           ),
         }}
       />
@@ -66,8 +66,12 @@ export default function GuestTabsLayout() {
         options={{
           title: 'Messages',
           tabBarBadge: unreadMessages > 0 ? unreadMessages : undefined,
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="chatbubble-ellipses-outline" size={size} color={String(color)} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons
+              name={focused ? 'chatbubble-ellipses' : 'chatbubble-ellipses-outline'}
+              size={size}
+              color={String(color)}
+            />
           ),
         }}
       />
@@ -75,8 +79,8 @@ export default function GuestTabsLayout() {
         name="profile"
         options={{
           title: 'Profile',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-outline" size={size} color={String(color)} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'person-circle' : 'person-circle-outline'} size={size} color={String(color)} />
           ),
         }}
       />

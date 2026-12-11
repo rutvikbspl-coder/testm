@@ -16,17 +16,16 @@ import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../s
 
 export default function GuestNotificationsScreen() {
   const {
-    appMode,
     notifications,
     bookings,
     currentUser,
+    confirmAction,
     markNotificationRead,
     markAllNotificationsRead,
     clearNotification,
     clearAllNotifications,
     pushPermissionStatus,
     enableBackgroundPushNotifications,
-    triggerDemoReminder,
     scheduleBackgroundTestNotification,
   } = useAppState();
   const [notice, setNotice] = useState<string | undefined>();
@@ -69,8 +68,16 @@ export default function GuestNotificationsScreen() {
                 size="sm"
                 variant="ghost"
                 onPress={() => {
-                  clearAllNotifications('guest');
-                  setNotice('All guest notifications cleared.');
+                  void confirmAction({
+                    title: 'Clear All Notifications',
+                    message: 'Remove all notifications from your inbox?',
+                    confirmText: 'Clear All',
+                    tone: 'danger',
+                    onConfirm: () => {
+                      clearAllNotifications('guest');
+                      setNotice('All guest notifications cleared.');
+                    },
+                  });
                 }}
               />
             </View>
@@ -84,7 +91,7 @@ export default function GuestNotificationsScreen() {
 
         <Card style={styles.simCard}>
           <View style={styles.topRow}>
-            <Text style={styles.simTitle}>Live Stay Reminders &amp; Push</Text>
+            <Text style={styles.simTitle}>Stay Reminders &amp; Push Alerts</Text>
             <Text style={styles.pushPill}>
               {pushPermissionStatus === 'granted' ? 'Push Active ✓' : 'Push Off'}
             </Text>
@@ -92,32 +99,6 @@ export default function GuestNotificationsScreen() {
           <Text style={styles.simLine}>
             • Pending Payment: {awaitingPayment} | Upcoming Check-ins: {confirmedStays} | Pending Reviews: {awaitingReview}
           </Text>
-          {appMode === 'demo' ? (
-            <>
-              <Text style={styles.simSub}>Demo: Trigger Guest Reminder Notification</Text>
-              <View style={styles.triggerRow}>
-                {(
-                  [
-                    ['checkin', 'Check-in'],
-                    ['checkout', 'Check-out'],
-                    ['request', 'Pay Hold'],
-                    ['payout_8h', 'Review'],
-                  ] as const
-                ).map(([preset, label]) => (
-                  <TouchableOpacity
-                    key={preset}
-                    onPress={() => {
-                      triggerDemoReminder('guest', preset);
-                      setNotice(`Triggered "${label}" guest reminder.`);
-                    }}
-                    style={styles.triggerChip}
-                  >
-                    <Text style={styles.triggerText}>+ {label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </>
-          ) : null}
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
             {pushPermissionStatus !== 'granted' ? (
               <Button
@@ -157,47 +138,56 @@ export default function GuestNotificationsScreen() {
           list.map((item) => (
             <Card
               key={item.id}
-              onPress={() => {
-                markNotificationRead(item.id);
-                router.push(item.deepLink as never);
-              }}
               style={[styles.card, !item.read ? styles.unreadCard : null].filter(Boolean) as any}
             >
               <View style={styles.row}>
-                <View style={styles.iconCircle}>
-                  <Ionicons
-                    name={
-                      item.category === 'payment'
-                        ? 'card-outline'
-                        : item.category === 'message'
-                        ? 'chatbubble-outline'
-                        : item.category === 'reminder'
-                        ? 'alarm-outline'
-                        : 'sparkles-outline'
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  onPress={() => {
+                    markNotificationRead(item.id);
+                    try {
+                      if (item.deepLink) router.push(item.deepLink as never);
+                    } catch {
+                      // Ignore unsupported route link
                     }
-                    size={18}
-                    color={BrandColors.deepNavy}
-                  />
-                </View>
-                <View style={styles.body}>
-                  <View style={styles.topRow}>
-                    <Text style={styles.title}>{item.title}</Text>
-                    {!item.read ? <View style={styles.dot} /> : null}
-                    <TouchableOpacity
-                      onPress={() => {
-                        clearNotification(item.id);
-                        setNotice('Notification removed.');
-                      }}
-                      hitSlop={8}
-                      style={styles.clearBtn}
-                      accessibilityLabel="Clear notification"
-                    >
-                      <Ionicons name="close-circle-outline" size={18} color={SemanticColors.textMuted} />
-                    </TouchableOpacity>
+                  }}
+                  style={styles.mainTap}
+                >
+                  <View style={styles.iconCircle}>
+                    <Ionicons
+                      name={
+                        item.category === 'payment'
+                          ? 'card-outline'
+                          : item.category === 'message'
+                          ? 'chatbubble-outline'
+                          : item.category === 'reminder'
+                          ? 'alarm-outline'
+                          : 'sparkles-outline'
+                      }
+                      size={18}
+                      color={BrandColors.deepNavy}
+                    />
                   </View>
-                  <Text style={styles.desc}>{item.body}</Text>
-                  <Text style={styles.time}>{item.createdAt} • Tap to open</Text>
-                </View>
+                  <View style={styles.body}>
+                    <View style={styles.topRow}>
+                      <Text style={styles.title}>{item.title}</Text>
+                      {!item.read ? <View style={styles.dot} /> : null}
+                    </View>
+                    <Text style={styles.desc}>{item.body}</Text>
+                    <Text style={styles.time}>{item.createdAt} • Tap to open</Text>
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => {
+                    clearNotification(item.id);
+                    setNotice('Notification removed.');
+                  }}
+                  hitSlop={8}
+                  style={styles.clearBtn}
+                  accessibilityLabel="Clear notification"
+                >
+                  <Ionicons name="close-circle-outline" size={18} color={SemanticColors.textMuted} />
+                </TouchableOpacity>
               </View>
             </Card>
           ))
@@ -225,7 +215,8 @@ const styles = StyleSheet.create({
   triggerText: { fontSize: 12, fontWeight: '700', color: BrandColors.deepNavy },
   card: { padding: Spacing.md },
   unreadCard: { borderColor: BrandColors.warmGold, backgroundColor: '#FFFDF8' },
-  row: { flexDirection: 'row', gap: 12 },
+  row: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+  mainTap: { flex: 1, flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   iconCircle: {
     width: 38,
     height: 38,

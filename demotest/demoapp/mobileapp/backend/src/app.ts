@@ -1,4 +1,5 @@
 import http from 'http';
+import path from 'path';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -12,6 +13,7 @@ import { hostRouter } from './routes/hostRoutes';
 import { adminRouter } from './routes/adminRoutes';
 import { complianceRouter } from './routes/compliancePages';
 import { createSocialRouter } from './routes/socialRoutes';
+import { supportRouter } from './routes/supportRoutes';
 
 export function createRoamverlyServer() {
   const app = express();
@@ -57,12 +59,28 @@ export function createRoamverlyServer() {
     });
   });
 
+  app.get('/api/v1/brand-logo.png', (_req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.sendFile(path.resolve(__dirname, '../assets/bnb-logo.png'));
+  });
+
   app.use('/', complianceRouter);
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1', guestRouter);
   app.use('/api/v1/host', hostRouter);
+  app.use('/api/v1/support', supportRouter);
   app.use('/api/v1', createSocialRouter(() => io));
   app.use('/api/v1/admin', adminRouter);
+
+  app.use('/api', (req, res) => {
+    res.status(404).json({
+      error: {
+        code: 'API_NOT_FOUND',
+        message: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+      },
+    });
+  });
 
   app.use(errorHandler);
 

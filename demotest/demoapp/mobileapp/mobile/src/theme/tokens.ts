@@ -1,34 +1,34 @@
 import { Platform } from 'react-native';
 
 export const BrandColors = {
-  deepNavy: '#0B0D11',
-  deepNavyLight: '#1B1F27',
-  warmGold: '#E91E5A',
-  warmGoldSoft: '#FCE7EF',
-  warmGoldDark: '#B81345',
-  ivory: '#FFF7F9',
+  deepNavy: '#222222',
+  deepNavyLight: '#383838',
+  warmGold: '#FF385C',
+  warmGoldSoft: '#FFF0F2',
+  warmGoldDark: '#E00B41',
+  ivory: '#F7F7F7',
   white: '#FFFFFF',
-  charcoal: '#14171F',
+  charcoal: '#222222',
 } as const;
 
 export const SemanticColors = {
-  background: '#FAF8F9',
+  background: '#FFFFFF',
   surface: BrandColors.white,
-  surfaceMuted: '#F3EDF0',
+  surfaceMuted: '#F7F7F7',
   textPrimary: BrandColors.charcoal,
-  textSecondary: '#52525B',
-  textMuted: '#71717A',
-  border: '#E9E0E4',
-  borderStrong: '#D8C9D0',
-  success: '#177E58',
-  successSoft: '#E3F5ED',
-  warning: '#B86B00',
-  warningSoft: '#FFF3DC',
-  danger: '#C63636',
-  dangerSoft: '#FDEAEA',
+  textSecondary: '#717171',
+  textMuted: '#717171',
+  border: '#EBEBEB',
+  borderStrong: '#DDDDDD',
+  success: '#008A05',
+  successSoft: '#EBF9EE',
+  warning: '#C13515',
+  warningSoft: '#FFF5F2',
+  danger: '#C13515',
+  dangerSoft: '#FFF0ED',
   info: '#1D5BBF',
-  infoSoft: '#E8F0FE',
-  overlay: 'rgba(11, 13, 17, 0.56)',
+  infoSoft: '#EDF4FF',
+  overlay: 'rgba(34, 34, 34, 0.56)',
 } as const;
 
 export const Spacing = {
@@ -104,6 +104,6 @@ export const BrandMeta = {
   tagline: 'B&B • Curated stays, coffee & city comfort.',
   supportEmail: 'support@bistroandbed.example',
   supportPhone: '+91 80 4123 9900 (09:00–21:00 IST)',
-  commissionFixedPaise: 100000, // INR 1,000 fixed commission per Option 1 spec
+  commissionFixedPaise: 100000, // INR 1,000 flat platform service fee per settled stay
 } as const;
 

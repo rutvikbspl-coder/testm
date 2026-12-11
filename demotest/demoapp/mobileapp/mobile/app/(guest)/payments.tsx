@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
+import { SupportContactCard } from '../../src/components/SupportContactCard';
 import { AppHeader, Badge, Button, Card, DemoBanner, Divider, EmptyState, ScreenWrapper } from '../../src/components/UI';
 import { useAppState } from '../../src/store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../src/theme/tokens';
 import { formatDateTime, formatInrFromPaise, getPaymentStatusMeta } from '../../src/utils/format';
 
 export default function GuestPaymentHistoryScreen() {
-  const { payments, currentUser } = useAppState();
+  const { appMode, payments, currentUser } = useAppState();
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const guestId = currentUser?.id;
@@ -17,7 +18,10 @@ export default function GuestPaymentHistoryScreen() {
 
   return (
     <ScreenWrapper padded={false}>
-      <DemoBanner roleLabel="PAYMENT HISTORY" note="Demo Razorpay receipts & refunds" />
+      <DemoBanner
+        roleLabel="PAYMENT HISTORY"
+        note="Live Razorpay receipts, escrow status & refunds"
+      />
       <AppHeader
         title="Payment History"
         subtitle="Transactions, receipts & refund statuses"
@@ -54,7 +58,9 @@ export default function GuestPaymentHistoryScreen() {
                 {open ? (
                   <View style={styles.receiptBox}>
                     <Divider />
-                    <Text style={styles.receiptTitle}>Receipt Breakdown (Demo)</Text>
+                    <Text style={styles.receiptTitle}>
+                      {appMode === 'live' ? 'Receipt Breakdown' : 'Receipt Breakdown (Demo)'}
+                    </Text>
                     <View style={styles.line}>
                       <Text style={styles.label}>Order Reference</Text>
                       <Text style={styles.val}>{tx.providerOrderId}</Text>
@@ -105,6 +111,8 @@ export default function GuestPaymentHistoryScreen() {
             );
           })
         )}
+
+        <SupportContactCard role="guest" title="Payment, Escrow & Refund Help" compact />
       </View>
     </ScreenWrapper>
   );

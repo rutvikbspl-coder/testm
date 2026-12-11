@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAppState } from '../store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../theme/tokens';
 import { AppHeader, Badge, Button, DemoBanner, InputField } from './UI';
+import { joinConversationRoom } from '../services/socket';
 import { copyToClipboard, formatCheckInGuideText } from '../utils/checkIn';
 import { pickAndUploadImage } from '../utils/cloudinary';
 import {
@@ -55,8 +56,6 @@ export function ChatThreadView({
     sendMessage,
     markConversationRead,
     fetchConversationMessagesLive,
-    verifyCheckIn,
-    verifyCheckOut,
     showToast,
   } = useAppState();
   const [draft, setDraft] = useState('');
@@ -98,11 +97,22 @@ export function ChatThreadView({
 
   useEffect(() => {
     markConversationRead(conversationId, viewerRole);
-    void fetchConversationMessagesLive(conversationId).then((privacy) => {
-      if (privacy?.counterpartyPhone) {
-        setLiveCounterpartyPhone(privacy.counterpartyPhone);
-      }
-    });
+    if (/^[a-f\d]{24}$/i.test(conversationId)) {
+      joinConversationRoom(conversationId);
+    }
+    const syncOnce = () => {
+      void fetchConversationMessagesLive(conversationId).then((privacy) => {
+        if (privacy?.counterpartyPhone) {
+          setLiveCounterpartyPhone(privacy.counterpartyPhone);
+        }
+      });
+    };
+    syncOnce();
+    if (/^[a-f\d]{24}$/i.test(conversationId)) {
+      const iv = setInterval(syncOnce, 3500);
+      return () => clearInterval(iv);
+    }
+    return undefined;
   }, [conversationId, viewerRole]);
 
   if (!thread) {
@@ -212,8 +222,8 @@ export function ChatThreadView({
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
       <DemoBanner
-        roleLabel={viewerRole === 'guest' ? 'GUEST CHAT' : 'OWNER CHAT'}
-        note="Airbnb-style contact & document privacy active"
+        roleLabel={viewerRole === 'guest' ? 'GUEST CHAT' : 'HOST CHAT'}
+        note="Protected stay contact & document privacy active"
         onSwitchRole={onSwitchRole}
       />
       <AppHeader
@@ -232,7 +242,7 @@ export function ChatThreadView({
         }
       />
 
-      {/* Airbnb-style Stay Contact Lifecycle Banner */}
+      {/* Stay Contact Lifecycle Privacy Banner */}
       <View
         style={[
           styles.privacyBanner,
@@ -317,43 +327,12 @@ export function ChatThreadView({
             </Text>
           </View>
         )}
-
-        {appMode === 'demo' &&
-        linkedBooking &&
-        ['confirmed', 'checked_in'].includes(linkedBooking.status) ? (
-          <View style={styles.demoStayControls}>
-            <Text style={styles.demoStayLabel}>Demo Stay Lifecycle:</Text>
-            {linkedBooking.status === 'confirmed' ? (
-              <TouchableOpacity
-                onPress={() => {
-                  verifyCheckIn(linkedBooking.id, viewerRole === 'host' ? 'host_manual' : 'guest_self');
-                  setBlockedNotice(undefined);
-                }}
-                style={styles.demoStepBtn}
-              >
-                <Ionicons name="log-in-outline" size={13} color={BrandColors.deepNavy} />
-                <Text style={styles.demoStepBtnText}>Simulate Check-In (Show #)</Text>
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                onPress={() => {
-                  verifyCheckOut(linkedBooking.id, viewerRole === 'host' ? 'host_manual' : 'guest_self');
-                  setBlockedNotice(undefined);
-                }}
-                style={styles.demoStepBtnWarn}
-              >
-                <Ionicons name="log-out-outline" size={13} color={SemanticColors.danger} />
-                <Text style={styles.demoStepBtnWarnText}>Simulate Check-Out (Remove #)</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        ) : null}
       </View>
 
       {showSafetyCaseStudy ? (
         <View style={styles.caseStudyCard}>
           <View style={styles.caseStudyHeader}>
-            <Text style={styles.caseStudyTitle}>Airbnb-Style Chat Privacy & Safety Rules</Text>
+            <Text style={styles.caseStudyTitle}>Stay Chat Privacy &amp; Safety Rules</Text>
             <TouchableOpacity onPress={() => setShowSafetyCaseStudy(false)}>
               <Ionicons name="close" size={18} color={BrandColors.deepNavy} />
             </TouchableOpacity>

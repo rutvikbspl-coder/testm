@@ -23,7 +23,6 @@ export default function HostDashboardScreen() {
     notifications,
     conversations,
     reviews,
-    zeroCommissionDemo,
     switchRole,
     logout,
   } = useAppState();
@@ -54,7 +53,7 @@ export default function HostDashboardScreen() {
 
   const unreadNotifs = notifications.filter((n) => n.recipientRole === 'host' && !n.read).length;
   const unreadChats = conversations
-    .filter((c) => c.hostId === hostId)
+    .filter((c) => c.hostId === hostId || c.hostId === currentUser?.id)
     .reduce((s, c) => s + c.unreadForHost, 0);
 
   const guestInterestAlerts = notifications.filter(
@@ -124,30 +123,50 @@ export default function HostDashboardScreen() {
         }}
       />
 
-      <View style={styles.topBar}>
-        <RoamverlyWordmark size="sm" />
-        <View style={styles.topActions}>
+      <View style={styles.headerContainer}>
+        <View style={styles.topBar}>
+          <View style={styles.logoWrap}>
+            <RoamverlyWordmark size="sm" />
+          </View>
+          <View style={styles.topActions}>
+            <TouchableOpacity
+              onPress={() => router.push('/(host)/messages')}
+              style={styles.bellBtn}
+              accessibilityLabel="Guest Messages"
+            >
+              <Ionicons name="chatbubble-ellipses-outline" size={19} color={BrandColors.deepNavy} />
+              {unreadChats > 0 ? <View style={styles.dot} /> : null}
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => router.push('/(host)/notifications')}
+              style={styles.bellBtn}
+              accessibilityLabel="Notifications"
+            >
+              <Ionicons name="notifications-outline" size={20} color={BrandColors.deepNavy} />
+              {unreadNotifs + liveReminders.length > 0 ? <View style={styles.dot} /> : null}
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <View style={styles.headerActionStrip}>
           <TouchableOpacity
             onPress={() => router.push('/(host)/profile')}
-            style={styles.switchPill}
+            style={styles.headerActionBtn}
+            activeOpacity={0.85}
           >
-            <Text style={styles.switchPillText}>Profile</Text>
+            <Ionicons name="person-circle-outline" size={16} color={BrandColors.deepNavy} />
+            <Text style={styles.headerActionText}>Owner Profile</Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => {
               switchRole('guest');
               router.replace('/(guest)/explore');
             }}
-            style={styles.switchPill}
+            style={[styles.headerActionBtn, styles.headerActionBtnAccent]}
+            activeOpacity={0.85}
           >
-            <Text style={styles.switchPillText}>Explore Stays</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => router.push('/(host)/notifications')}
-            style={styles.bellBtn}
-          >
-            <Ionicons name="notifications-outline" size={20} color={BrandColors.deepNavy} />
-            {unreadNotifs + liveReminders.length > 0 ? <View style={styles.dot} /> : null}
+            <Ionicons name="compass-outline" size={16} color={BrandColors.warmGoldDark} />
+            <Text style={styles.headerActionAccentText}>Explore Stays</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -168,8 +187,7 @@ export default function HostDashboardScreen() {
                 Payout Bank: {currentUser?.hostProfile?.payoutBankLabel || 'HDFC Bank •••• 4821'}
               </Text>
               <Text style={styles.bankSub}>
-                Admin Hold → Owner Net (Gross − Commission): {formatInrFromPaise(commissionTotalPaise)} deducted • Rate:{' '}
-                {zeroCommissionDemo ? '₹0 (Demo)' : '₹1,000 fixed'}
+                Admin Hold → Owner Net (Gross − Commission): {formatInrFromPaise(commissionTotalPaise)} deducted • Platform fee: ₹1,000 fixed
               </Text>
             </View>
           </View>
@@ -303,24 +321,55 @@ export default function HostDashboardScreen() {
 }
 
 const styles = StyleSheet.create({
+  headerContainer: {
+    backgroundColor: BrandColors.white,
+    borderBottomWidth: 1,
+    borderBottomColor: SemanticColors.border,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.md,
+    gap: 10,
+  },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    backgroundColor: BrandColors.white,
-    borderBottomWidth: 1,
-    borderBottomColor: SemanticColors.border,
+    gap: 10,
   },
-  topActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  switchPill: {
+  logoWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  topActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  headerActionStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  headerActionBtn: {
+    flex: 1,
+    minHeight: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: SemanticColors.borderStrong,
+    backgroundColor: SemanticColors.background,
+    paddingHorizontal: 10,
+  },
+  headerActionBtnAccent: {
     backgroundColor: BrandColors.warmGoldSoft,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
+    borderColor: 'rgba(233, 30, 90, 0.25)',
   },
-  switchPillText: { fontSize: 12, fontWeight: '700', color: BrandColors.deepNavy },
+  headerActionText: { fontSize: 12.5, fontWeight: '700', color: BrandColors.deepNavy },
+  headerActionAccentText: { fontSize: 12.5, fontWeight: '700', color: BrandColors.warmGoldDark },
   bellBtn: {
     width: 38,
     height: 38,

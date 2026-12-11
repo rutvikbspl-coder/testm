@@ -72,9 +72,14 @@ export interface IBooking extends Document {
   cancellationPolicySnapshot: CancellationPolicy;
   checkInVerifiedAt?: Date;
   checkOutVerifiedAt?: Date;
-  checkInSource?: 'host_verify' | 'guest_self' | 'auto_schedule';
-  checkOutSource?: 'host_verify' | 'guest_self' | 'auto_schedule';
+  checkInSource?: 'host_verify' | 'host_manual' | 'guest_self' | 'auto_schedule';
+  checkOutSource?: 'host_verify' | 'host_manual' | 'guest_self' | 'auto_schedule';
   arrivalPhotoUrl?: string;
+  roomAccessCode?: string;
+  keyShareStatus?: 'locked' | 'unlocked';
+  keySharedAt?: Date;
+  hostNotes?: string;
+  autoCheckInOut?: boolean;
   settlementEligibleAt?: Date;
   settledAt?: Date;
   statusHistory: Array<{
@@ -165,9 +170,20 @@ const BookingSchema = new Schema<IBooking>(
     },
     checkInVerifiedAt: { type: Date },
     checkOutVerifiedAt: { type: Date },
-    checkInSource: { type: String, enum: ['host_verify', 'guest_self', 'auto_schedule'] },
-    checkOutSource: { type: String, enum: ['host_verify', 'guest_self', 'auto_schedule'] },
+    checkInSource: {
+      type: String,
+      enum: ['host_verify', 'host_manual', 'guest_self', 'auto_schedule'],
+    },
+    checkOutSource: {
+      type: String,
+      enum: ['host_verify', 'host_manual', 'guest_self', 'auto_schedule'],
+    },
     arrivalPhotoUrl: { type: String },
+    roomAccessCode: { type: String },
+    keyShareStatus: { type: String, enum: ['locked', 'unlocked'] },
+    keySharedAt: { type: Date },
+    hostNotes: { type: String },
+    autoCheckInOut: { type: Boolean, default: true },
     settlementEligibleAt: { type: Date, index: true },
     settledAt: { type: Date },
     statusHistory: [

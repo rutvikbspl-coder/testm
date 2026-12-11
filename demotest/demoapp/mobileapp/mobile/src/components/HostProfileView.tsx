@@ -17,6 +17,7 @@ import {
 import { ApartmentCard } from './ApartmentCard';
 import { useAppState } from '../store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../theme/tokens';
+import type { ApartmentListing } from '../types/models';
 import { isProOwnerRating } from '../utils/loyalty';
 
 export function HostProfileView({
@@ -49,6 +50,7 @@ export function HostProfileView({
     reviewCount?: number;
     responseRate?: number;
     joinedYear?: number;
+    apartments?: ApartmentListing[];
     reviews?: Array<Record<string, any>>;
   } | null>(null);
 
@@ -70,6 +72,67 @@ export function HostProfileView({
           reviewCount: hp.reviewCount,
           responseRate: hp.responseRate,
           joinedYear: hp.joinedYear,
+          apartments: Array.isArray(res.data?.apartments)
+            ? res.data.apartments.map((a: Record<string, any>) => ({
+                id: String(a._id),
+                hostId: String(a.hostProfileId?._id || a.hostProfileId || hostId),
+                hostName: hp.userId?.name || hp.businessName || 'Bistro & Bed Owner',
+                hostInitials: String(hp.userId?.name || 'BB').slice(0, 2).toUpperCase(),
+                hostPhone: hp.contactPhone || '',
+                hostRating: Number(hp.rating || 4.9),
+                title: a.title || 'Apartment Stay',
+                subtitle: a.subtitle || '',
+                category: a.category || 'Serviced Loft',
+                city: a.city || 'Bengaluru',
+                neighborhood: a.neighborhood || '',
+                address: a.address || '',
+                mapCoords: a.location || { lat: 12.9716, lng: 77.5946 },
+                buildingName: a.buildingName || '',
+                unitCategoryLabel: a.unitCategoryLabel || '1BHK Apartment',
+                nightlyRatePaise: Number(a.nightlyRatePaise || 400000),
+                weekendRatePaise: Number(a.weekendRatePaise || a.nightlyRatePaise || 450000),
+                cleaningFeePaise: Number(a.cleaningFeePaise || 0),
+                securityDepositPaise: Number(a.securityDepositPaise || 0),
+                longStayDiscountPct: Number(a.longStayDiscountPct || 0),
+                minNights: Number(a.minNights || 1),
+                maxNights: Number(a.maxNights || 30),
+                advanceNoticeDays: 0,
+                instantBook: Boolean(a.instantBook),
+                maxGuests: Number(a.maxGuests || 2),
+                bedrooms: Number(a.bedrooms || 1),
+                bathrooms: Number(a.bathrooms || 1),
+                rooms: Number(a.rooms || 2),
+                rating: Number(a.rating || 5.0),
+                reviewCount: Number(a.reviewCount || 0),
+                cancellationPolicy: a.cancellationPolicy || 'Flexible',
+                checkInTime: a.checkInTime || '14:00',
+                checkOutTime: a.checkOutTime || '11:00',
+                description: a.description || '',
+                amenities: Array.isArray(a.amenities) ? a.amenities : [],
+                houseRules: Array.isArray(a.houseRules) ? a.houseRules : [],
+                checkInGuide: a.checkInGuide || {
+                  accessMethod: 'Smart Keyless Lock',
+                  accessCode: '1209#',
+                  wifiName: 'Roamverly_WiFi',
+                  wifiPassword: 'StayWelcome26',
+                  arrivalNotes: '',
+                },
+                galleryImages: Array.isArray(a.galleryImages) ? a.galleryImages : [],
+                featured: Boolean(a.featured),
+                offerBadge: a.offerBadge,
+                status: a.status || 'published',
+                units: Array.isArray(a.units)
+                  ? a.units.map((u: any) => ({
+                      id: String(u._id || u.id),
+                      apartmentId: String(a._id),
+                      unitCode: u.unitCode || 'Unit 101',
+                      floor: u.floor || '1st Floor',
+                      status: u.status || 'active',
+                    }))
+                  : [],
+                calendarOverrides: {},
+              }))
+            : undefined,
           reviews: Array.isArray(res.data?.reviews) ? res.data.reviews : [],
         });
       })
@@ -79,9 +142,15 @@ export function HostProfileView({
     };
   }, [appMode, hostId]);
 
-  const hostListings = apartments.filter(
+  const contextListings = apartments.filter(
     (a) => a.hostId === hostId && (viewerMode === 'host' || a.status === 'published')
   );
+  const hostListings =
+    liveHostData?.apartments && liveHostData.apartments.length >= contextListings.length
+      ? liveHostData.apartments.filter(
+          (a) => viewerMode === 'host' || a.status === 'published'
+        )
+      : contextListings;
   const sampleApt = hostListings[0] || apartments.find((a) => a.hostId === hostId);
   const isMyHostProfile = currentUser?.hostProfile?.id === hostId;
 
@@ -234,7 +303,7 @@ export function HostProfileView({
           <View style={styles.trustRow}>
             <Ionicons name="lock-closed-outline" size={15} color={SemanticColors.success} />
             <Text style={styles.trustText}>
-              Protected by Bistro &amp; Bed Admin Escrow &amp; Airbnb-style chat privacy
+              Protected by Bistro &amp; Bed Escrow &amp; Stay Chat Privacy
             </Text>
           </View>
           {viewerMode === 'guest' && sampleApt ? (

@@ -60,7 +60,7 @@ export function RoamverlyWordmark({
       <RoamverlyMark size={iconSize} variant={inverted ? 'light' : 'navy'} />
       <View style={styles.textWrap}>
         <View style={styles.titleRow}>
-          <Text style={[styles.title, { fontSize: titleSize, color: textColor }]}>
+          <Text style={[styles.title, { fontSize: titleSize, color: textColor }]} numberOfLines={1}>
             BISTRO<Text style={{ color: BrandColors.warmGold }}>&amp;BED</Text>
           </Text>
         </View>
@@ -96,10 +96,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flexShrink: 1,
+    minWidth: 0,
   },
   textWrap: {
     justifyContent: 'center',
     flexShrink: 1,
+    minWidth: 0,
   },
   titleRow: {
     flexDirection: 'row',

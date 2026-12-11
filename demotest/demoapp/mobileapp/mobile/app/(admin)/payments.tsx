@@ -24,7 +24,7 @@ type AdminFilter = 'all' | 'captured' | 'pending' | 'failed' | 'refunded';
 type SettlementFilter = 'all' | 'held' | 'settled';
 
 export default function AdminPaymentsOverviewScreen() {
-  const { payments, reviews, logout } = useAppState();
+  const { payments, reviews, confirmAction, logout } = useAppState();
   const flaggedReviewCount = reviews.filter((r) => r.reported).length;
   const [filter, setFilter] = useState<AdminFilter>('all');
   const [settlementFilter, setSettlementFilter] = useState<SettlementFilter>('all');
@@ -98,8 +98,16 @@ export default function AdminPaymentsOverviewScreen() {
         rightAction={
           <TouchableOpacity
             onPress={() => {
-              logout();
-              router.replace('/(auth)/welcome');
+              void confirmAction({
+                title: 'Sign Out',
+                message: 'Sign out of the Bistro & Bed Admin console?',
+                confirmText: 'Sign Out',
+                tone: 'danger',
+                onConfirm: () => {
+                  logout();
+                  router.replace('/(auth)/welcome');
+                },
+              });
             }}
             style={styles.logoutBtn}
           >

@@ -52,10 +52,12 @@ export interface IApartment extends Document {
   cancellationPolicy: CancellationPolicy;
   checkInTime: string;
   checkOutTime: string;
+  autoCheckInOut?: boolean;
   description: string;
   amenities: string[];
   houseRules: string[];
   checkInGuide: {
+    accessMethod?: string;
     accessCode: string;
     wifiName: string;
     wifiPassword: string;
@@ -127,10 +129,12 @@ const ApartmentSchema = new Schema<IApartment>(
     },
     checkInTime: { type: String, default: '14:00' },
     checkOutTime: { type: String, default: '11:00' },
+    autoCheckInOut: { type: Boolean, default: true },
     description: { type: String, default: '' },
     amenities: { type: [String], default: [] },
     houseRules: { type: [String], default: [] },
     checkInGuide: {
+      accessMethod: { type: String, default: 'Smart Keyless Lock' },
       accessCode: { type: String, default: '1234#' },
       wifiName: { type: String, default: 'Roamverly_WiFi' },
       wifiPassword: { type: String, default: 'Welcome2026' },
@@ -159,7 +163,7 @@ export interface IAvailabilityDay extends Document {
   apartmentId: mongoose.Types.ObjectId;
   unitId: mongoose.Types.ObjectId;
   date: string; // YYYY-MM-DD (check-in night)
-  state: 'held' | 'booked' | 'blocked';
+  state: 'held' | 'booked' | 'blocked' | 'price_override';
   bookingId?: mongoose.Types.ObjectId;
   holdExpiresAt?: Date;
   customNightlyPaise?: number;
@@ -173,7 +177,7 @@ const AvailabilityDaySchema = new Schema<IAvailabilityDay>(
     apartmentId: { type: Schema.Types.ObjectId, ref: 'Apartment', required: true, index: true },
     unitId: { type: Schema.Types.ObjectId, required: true },
     date: { type: String, required: true },
-    state: { type: String, enum: ['held', 'booked', 'blocked'], required: true },
+    state: { type: String, enum: ['held', 'booked', 'blocked', 'price_override'], required: true },
     bookingId: { type: Schema.Types.ObjectId, ref: 'Booking', index: true },
     holdExpiresAt: { type: Date, index: true },
     customNightlyPaise: { type: Number, min: 0 },

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { SupportContactCard } from '../../../src/components/SupportContactCard';
 import { pickAndUploadImage } from '../../../src/utils/cloudinary';
 import {
   AppHeader,
@@ -30,13 +31,14 @@ export default function HostMoreScreen() {
     quickTemplates,
     addQuickReplyTemplate,
     deleteQuickReplyTemplate,
+    confirmAction,
     showToast,
   } = useAppState();
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   const hostId = currentUser?.hostProfile?.id || 'host_01';
   const unreadChats = conversations
-    .filter((c) => c.hostId === hostId)
+    .filter((c) => c.hostId === hostId || c.hostId === currentUser?.id)
     .reduce((s, c) => s + c.unreadForHost, 0);
 
   const [editingProfile, setEditingProfile] = useState(false);
@@ -44,6 +46,20 @@ export default function HostMoreScreen() {
   const [bizAddress, setBizAddress] = useState(currentUser?.hostProfile?.address || '');
   const [bizBio, setBizBio] = useState(currentUser?.hostProfile?.bio || '');
   const [payoutBank, setPayoutBank] = useState(currentUser?.hostProfile?.payoutBankLabel || '');
+
+  useEffect(() => {
+    if (editingProfile) return;
+    setBizName(currentUser?.hostProfile?.businessName || '');
+    setBizAddress(currentUser?.hostProfile?.address || '');
+    setBizBio(currentUser?.hostProfile?.bio || '');
+    setPayoutBank(currentUser?.hostProfile?.payoutBankLabel || '');
+  }, [
+    editingProfile,
+    currentUser?.hostProfile?.businessName,
+    currentUser?.hostProfile?.address,
+    currentUser?.hostProfile?.bio,
+    currentUser?.hostProfile?.payoutBankLabel,
+  ]);
 
   const [showTemplates, setShowTemplates] = useState(false);
   const [tplTitle, setTplTitle] = useState('');
@@ -235,7 +251,17 @@ export default function HostMoreScreen() {
               <View key={tpl.id} style={styles.tplItem}>
                 <View style={styles.tplTop}>
                   <Text style={styles.tplTitle}>{tpl.title}</Text>
-                  <TouchableOpacity onPress={() => deleteQuickReplyTemplate(tpl.id)}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      void confirmAction({
+                        title: 'Delete Template',
+                        message: `Remove quick-reply template "${tpl.title}"?`,
+                        confirmText: 'Delete',
+                        tone: 'danger',
+                        onConfirm: () => deleteQuickReplyTemplate(tpl.id),
+                      });
+                    }}
+                  >
                     <Ionicons name="trash-outline" size={16} color={SemanticColors.danger} />
                   </TouchableOpacity>
                 </View>
@@ -271,11 +297,10 @@ export default function HostMoreScreen() {
           </Card>
         ) : null}
 
+        <SupportContactCard role="host" title="Contact Bistro & Bed Owner Support" compact />
+
         <Card style={styles.supportCard}>
-          <Text style={styles.supportTitle}>Support, Privacy &amp; Compliance</Text>
-          <Text style={styles.supportText}>
-            {BrandMeta.supportEmail} • {BrandMeta.supportPhone}
-          </Text>
+          <Text style={styles.supportTitle}>Compliance &amp; Account Privacy</Text>
           <Text style={styles.supportHint}>
             Owner verification &amp; payout compliance details are available in our Privacy Policy &amp; Terms.
           </Text>
@@ -295,12 +320,20 @@ export default function HostMoreScreen() {
         />
 
         <Button
-          title={appMode === 'live' ? 'Log Out' : 'Log Out / Switch Demo Role'}
+          title="Sign Out"
           variant="outline"
           icon="log-out-outline"
           onPress={() => {
-            logout();
-            router.replace('/(auth)/welcome');
+            void confirmAction({
+              title: 'Sign Out',
+              message: 'Are you sure you want to sign out of your Bistro & Bed Owner account?',
+              confirmText: 'Sign Out',
+              tone: 'danger',
+              onConfirm: () => {
+                logout();
+                router.replace('/(auth)/welcome');
+              },
+            });
           }}
         />
 

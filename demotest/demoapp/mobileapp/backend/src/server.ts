@@ -4,7 +4,13 @@ import { createRoamverlyServer } from './app';
 import { startBackgroundWorkers } from './services/settlementWorker';
 
 async function main() {
-  await mongoose.connect(env.mongoUri);
+  await mongoose.connect(env.mongoUri, {
+    family: 4,
+    serverSelectionTimeoutMS: 10000,
+    connectTimeoutMS: 10000,
+    socketTimeoutMS: 20000,
+    maxPoolSize: 20,
+  });
   console.log('[Roamverly] Connected to MongoDB');
 
   const { httpServer } = createRoamverlyServer();

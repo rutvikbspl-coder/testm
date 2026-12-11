@@ -35,6 +35,7 @@ export default function HostBookingsScreen() {
     createOfflineWalkInBooking,
     respondToBookingRequest,
     startConversationForBooking,
+    confirmAction,
     logout,
   } = useAppState();
 
@@ -43,9 +44,9 @@ export default function HostBookingsScreen() {
   const [filter, setFilter] = useState<HostFilter>('all');
   const [query, setQuery] = useState('');
   const [showWalkIn, setShowWalkIn] = useState(false);
-  const [walkAptId, setWalkAptId] = useState(myListings[0]?.id || apartments[0].id);
+  const [walkAptId, setWalkAptId] = useState(myListings[0]?.id || apartments[0]?.id || '');
   const selectedWalkApt = myListings.find((a) => a.id === walkAptId) || myListings[0] || apartments[0];
-  const [walkUnitId, setWalkUnitId] = useState(selectedWalkApt.units[0]?.id);
+  const [walkUnitId, setWalkUnitId] = useState(selectedWalkApt?.units?.[0]?.id);
   const [walkGuest, setWalkGuest] = useState('Karan Mehta');
   const [walkPhone, setWalkPhone] = useState('+91 98451 99001');
   const [walkEmail, setWalkEmail] = useState('karan.mehta@example.com');
@@ -53,7 +54,7 @@ export default function HostBookingsScreen() {
   const [walkOutDate, setWalkOutDate] = useState('2026-12-17');
   const [walkAdults, setWalkAdults] = useState(2);
   const [walkAmountInr, setWalkAmountInr] = useState(
-    String(Math.round((selectedWalkApt.nightlyRatePaise * 2) / 100))
+    String(Math.round(((selectedWalkApt?.nightlyRatePaise || 450000) * 2) / 100))
   );
   const [walkMethod, setWalkMethod] = useState<'UPI' | 'Card' | 'Offline'>('UPI');
   const [walkNotes, setWalkNotes] = useState('');
@@ -63,11 +64,11 @@ export default function HostBookingsScreen() {
   const handleSelectWalkApt = (aptId: string) => {
     setWalkAptId(aptId);
     const nextApt = myListings.find((a) => a.id === aptId) || selectedWalkApt;
-    setWalkUnitId(nextApt.units[0]?.id);
+    setWalkUnitId(nextApt?.units?.[0]?.id);
     const nights = isValidIsoDateRange(walkInDate, walkOutDate)
       ? calculateNights(walkInDate, walkOutDate)
       : 1;
-    setWalkAmountInr(String(Math.round((nextApt.nightlyRatePaise * nights) / 100)));
+    setWalkAmountInr(String(Math.round((((nextApt?.nightlyRatePaise || 450000) * nights)) / 100)));
   };
 
   const filtered = useMemo(() => {
@@ -118,7 +119,7 @@ export default function HostBookingsScreen() {
           <StatusBanner tone="success" message={notice} onDismiss={() => setNotice(undefined)} />
         ) : null}
 
-        {showWalkIn ? (
+        {showWalkIn && selectedWalkApt ? (
           <Card style={styles.walkInCard}>
             <Text style={styles.walkTitle}>Add Custom / Walk-In Guest Booking</Text>
             <Text style={styles.walkSub}>Choose listing & physical unit:</Text>
@@ -330,8 +331,16 @@ export default function HostBookingsScreen() {
                       size="sm"
                       variant="gold"
                       onPress={() => {
-                        respondToBookingRequest(b.id, 'accept');
-                        setNotice(`Approved ${b.reference} for ${b.guestName}.`);
+                        void confirmAction({
+                          title: 'Accept Booking Request',
+                          message: `Approve ${b.guestName}'s request for ${b.apartmentTitle}?`,
+                          confirmText: 'Accept',
+                          tone: 'primary',
+                          onConfirm: () => {
+                            respondToBookingRequest(b.id, 'accept');
+                            setNotice(`Approved ${b.reference} for ${b.guestName}.`);
+                          },
+                        });
                       }}
                       style={{ flex: 1 }}
                     />

@@ -5,15 +5,22 @@ import { Platform } from 'react-native';
 
 export type PushPermissionState = 'granted' | 'denied' | 'unavailable';
 
+const IS_EXPO_GO =
+  Constants.appOwnership === 'expo' || Constants.executionEnvironment === 'storeClient';
+
 if (Platform.OS !== 'web') {
-  Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: true,
-    }),
-  });
+  try {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: true,
+      }),
+    });
+  } catch {
+    // Ignore handler setup failures on unsupported environments
+  }
 }
 
 export async function ensureAndroidNotificationChannels(): Promise<void> {
@@ -81,17 +88,19 @@ export async function registerForExpoPushTokenAsync(): Promise<{
       return { token: null, status: 'denied', platform };
     }
 
-    if (!Device.isDevice) {
+    if (!Device.isDevice || IS_EXPO_GO) {
+      // Expo Go SDK 53+ blocks remote push tokens; local OS notifications work cleanly.
       return { token: null, status: 'granted', platform };
     }
 
     const projectId =
       Constants.expoConfig?.extra?.eas?.projectId ||
       (Constants as unknown as { easConfig?: { projectId?: string } }).easConfig?.projectId;
+    if (!projectId) {
+      return { token: null, status: 'granted', platform };
+    }
 
-    const pushTokenResult = projectId
-      ? await Notifications.getExpoPushTokenAsync({ projectId })
-      : await Notifications.getExpoPushTokenAsync();
+    const pushTokenResult = await Notifications.getExpoPushTokenAsync({ projectId });
 
     return {
       token: pushTokenResult.data || null,

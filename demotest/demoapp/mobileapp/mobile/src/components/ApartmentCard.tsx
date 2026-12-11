@@ -37,18 +37,18 @@ export function ApartmentCard({
           onPress={onToggleSave}
           hitSlop={10}
           style={styles.heartBtn}
-          accessibilityLabel={isSaved ? 'Remove from saved' : 'Save apartment'}
+          accessibilityLabel={isSaved ? 'Remove from wishlists' : 'Save to wishlists'}
         >
           <Ionicons
             name={isSaved ? 'heart' : 'heart-outline'}
-            size={20}
-            color={isSaved ? '#E03E52' : BrandColors.deepNavy}
+            size={21}
+            color={isSaved ? BrandColors.warmGold : BrandColors.white}
           />
         </TouchableOpacity>
         {travelersChoice ? (
           <View style={styles.choicePill}>
-            <Ionicons name="ribbon" size={12} color={BrandColors.white} />
-            <Text style={styles.choiceText}>Traveler&apos;s Choice</Text>
+            <Ionicons name="ribbon" size={12} color={BrandColors.deepNavy} />
+            <Text style={styles.choiceText}>Guest favorite</Text>
           </View>
         ) : apartment.offerBadge ? (
           <View style={styles.offerPill}>
@@ -119,11 +119,11 @@ export function ApartmentCard({
           <View style={styles.ownerRow}>
             {proOwner ? (
               <View style={styles.proOwnerChip}>
-                <Text style={styles.proOwnerText}>Pro Owner</Text>
+                <Text style={styles.proOwnerText}>Superhost</Text>
               </View>
             ) : null}
             <Text style={styles.hostTag} numberOfLines={1}>
-              Owner: {apartment.hostName}
+              Hosted by {apartment.hostName}
             </Text>
           </View>
         </View>
@@ -144,8 +144,8 @@ const styles = StyleSheet.create({
   },
   imageWrap: {
     position: 'relative',
-    height: 190,
-    backgroundColor: BrandColors.deepNavy,
+    height: 226,
+    backgroundColor: SemanticColors.surfaceMuted,
   },
   image: {
     width: '100%',
@@ -158,7 +158,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: 'rgba(34,34,34,0.38)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -169,13 +169,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: BrandColors.warmGold,
-    paddingHorizontal: 10,
+    backgroundColor: BrandColors.white,
+    paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: Radii.pill,
+    ...Shadows.card,
   },
   choiceText: {
-    color: BrandColors.white,
+    color: BrandColors.deepNavy,
     fontSize: 11,
     fontWeight: '800',
   },

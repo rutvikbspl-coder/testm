@@ -68,8 +68,10 @@ export async function runSettlementRecoveryPass(now = new Date()): Promise<{
 
     if (
       booking.hasBlockingDispute ||
-      booking.refundStatus !== 'none' ||
-      booking.paymentStatus !== 'captured'
+      booking.refundStatus === 'pending' ||
+      booking.refundStatus === 'failed' ||
+      !['captured', 'partially_refunded'].includes(booking.paymentStatus) ||
+      booking.hostPayablePaise <= 0
     ) {
       job.status = 'held_dispute';
       job.lastError = booking.hasBlockingDispute
@@ -132,7 +134,7 @@ export async function runSettlementRecoveryPass(now = new Date()): Promise<{
         await booking.save({ session });
 
         await PaymentAttemptModel.updateMany(
-          { bookingId: booking._id, status: 'captured' },
+          { bookingId: booking._id, status: { $in: ['captured', 'partially_refunded'] } },
           {
             $set: {
               settlementStatus: 'settled',

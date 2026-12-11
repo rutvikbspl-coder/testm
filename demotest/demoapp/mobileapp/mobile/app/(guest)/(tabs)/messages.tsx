@@ -118,7 +118,7 @@ export default function GuestMessagesScreen() {
           <View style={styles.supportRow}>
             <Ionicons name="help-buoy-outline" size={22} color={BrandColors.deepNavy} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.supportTitle}>Bistro &amp; Bed Platform Support (Option 1)</Text>
+              <Text style={styles.supportTitle}>Bistro &amp; Bed Concierge Support</Text>
               <Text style={styles.supportSub}>
                 Email: {BrandMeta.supportEmail} • Phone: {BrandMeta.supportPhone}
               </Text>

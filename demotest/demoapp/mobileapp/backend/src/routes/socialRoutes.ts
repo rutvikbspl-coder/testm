@@ -1,8 +1,9 @@
-import { Router } from 'express';
+import { Request, Response, Router } from 'express';
 import { Server as SocketIOServer } from 'socket.io';
 import { AppError, requireAuth } from '../middleware/auth';
 import { ApartmentModel } from '../models/Apartment';
 import { BookingModel } from '../models/Booking';
+import { HostProfileModel } from '../models/HostProfile';
 import { UserModel } from '../models/User';
 import { resolveStayChatPhase, validateServerChatMessage } from '../services/chatPrivacy';
 import {
@@ -39,7 +40,7 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
     const list = await ConversationModel.find({
       $or: [{ guestUserId: uid }, { hostUserId: uid }],
     })
-      .populate('apartmentId', 'title city galleryImages')
+      .populate('apartmentId', 'title city galleryImages hostProfileId')
       .populate('guestUserId', 'name')
       .populate('hostUserId', 'name')
       .sort({ lastMessageAt: -1 })
@@ -60,10 +61,14 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
       byConv.set(k, arr);
     }
 
-    const enriched = list.map((c) => ({
-      ...c,
-      messages: byConv.get(String(c._id)) || [],
-    }));
+    const enriched = list.map((c) => {
+      const aptObj = c.apartmentId as unknown as { hostProfileId?: unknown } | null;
+      return {
+        ...c,
+        hostProfileId: aptObj?.hostProfileId ? String(aptObj.hostProfileId) : undefined,
+        messages: byConv.get(String(c._id)) || [],
+      };
+    });
     res.json({ items: enriched });
   });
 
@@ -72,27 +77,42 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
     const bookingReference = req.body?.bookingReference
       ? String(req.body.bookingReference)
       : undefined;
+    const bookingId = req.body?.bookingId ? String(req.body.bookingId) : undefined;
+    const explicitGuestId = req.body?.guestUserId ? String(req.body.guestUserId) : undefined;
     const apartment = await ApartmentModel.findById(apartmentId);
     if (!apartment) throw new AppError(404, 'NOT_FOUND', 'Apartment not found');
+
+    let targetGuestUserId = req.auth!.userId;
+    if (String(apartment.hostUserId) === req.auth!.userId) {
+      if (explicitGuestId) {
+        targetGuestUserId = explicitGuestId;
+      } else if (bookingId || bookingReference) {
+        const bkg = bookingId
+          ? await BookingModel.findById(bookingId).select('guestUserId').lean()
+          : await BookingModel.findOne({ reference: bookingReference }).select('guestUserId').lean();
+        if (bkg?.guestUserId) {
+          targetGuestUserId = String(bkg.guestUserId);
+        }
+      }
+    }
 
     const conv = await ConversationModel.findOneAndUpdate(
       {
         apartmentId: apartment._id,
-        guestUserId: req.auth!.userId,
+        guestUserId: targetGuestUserId,
         hostUserId: apartment.hostUserId,
       },
       {
         $setOnInsert: {
           apartmentId: apartment._id,
-          guestUserId: req.auth!.userId,
+          guestUserId: targetGuestUserId,
           hostUserId: apartment.hostUserId,
-          ...(bookingReference ? { bookingReference } : {}),
         },
         ...(bookingReference ? { $set: { bookingReference } } : {}),
       },
       { upsert: true, new: true }
     )
-      .populate('apartmentId', 'title city galleryImages')
+      .populate('apartmentId', 'title city galleryImages hostProfileId')
       .populate('guestUserId', 'name')
       .populate('hostUserId', 'name')
       .lean();
@@ -100,14 +120,32 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
     const messages = await MessageModel.find({ conversationId: conv._id })
       .sort({ createdAt: 1 })
       .lean();
-    res.status(201).json({ conversation: { ...conv, messages } });
+    const hostProf = await HostProfileModel.findOne({ userId: apartment.hostUserId })
+      .select('_id')
+      .lean();
+    res.status(201).json({
+      conversation: {
+        ...conv,
+        hostProfileId: hostProf?._id ? String(hostProf._id) : String(apartment.hostProfileId),
+        messages,
+      },
+    });
   });
 
   router.get('/conversations/:id/messages', async (req, res) => {
-    const conv = await ConversationModel.findById(req.params.id);
+    const conv = await ConversationModel.findById(req.params.id)
+      .populate('apartmentId', 'title city galleryImages hostProfileId')
+      .populate('guestUserId', 'name')
+      .populate('hostUserId', 'name');
     if (!conv) throw new AppError(404, 'NOT_FOUND', 'Conversation not found');
     const uid = req.auth!.userId;
-    if (String(conv.guestUserId) !== uid && String(conv.hostUserId) !== uid) {
+    const guestIdStr = String(
+      (conv.guestUserId as unknown as { _id?: unknown })?._id || conv.guestUserId
+    );
+    const hostIdStr = String(
+      (conv.hostUserId as unknown as { _id?: unknown })?._id || conv.hostUserId
+    );
+    if (guestIdStr !== uid && hostIdStr !== uid) {
       throw new AppError(403, 'FORBIDDEN', 'Not a participant in this conversation');
     }
 
@@ -116,7 +154,7 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
       .limit(100)
       .lean();
 
-    if (String(conv.guestUserId) === uid) conv.unreadForGuest = 0;
+    if (guestIdStr === uid) conv.unreadForGuest = 0;
     else conv.unreadForHost = 0;
     await conv.save();
     await MessageModel.updateMany(
@@ -124,22 +162,32 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
       { $set: { read: true } }
     );
 
+    const aptIdRaw =
+      (conv.apartmentId as unknown as { _id?: unknown; hostProfileId?: unknown })?._id ||
+      conv.apartmentId;
+    const aptHostProfId = (conv.apartmentId as unknown as { hostProfileId?: unknown })
+      ?.hostProfileId;
+
     const latestBooking = await BookingModel.findOne({
-      apartmentId: conv.apartmentId,
-      guestUserId: conv.guestUserId,
+      apartmentId: aptIdRaw,
+      guestUserId: guestIdStr,
     })
       .sort({ createdAt: -1 })
       .lean();
     const phase = resolveStayChatPhase(latestBooking?.status);
     let counterpartyPhone: string | undefined;
     if (phase === 'checked_in') {
-      const otherUserId = String(conv.guestUserId) === uid ? conv.hostUserId : conv.guestUserId;
+      const otherUserId = guestIdStr === uid ? hostIdStr : guestIdStr;
       const otherUser = await UserModel.findById(otherUserId).select('phone').lean();
       counterpartyPhone = otherUser?.phone || undefined;
     }
 
+    const convObj = conv.toObject();
     res.json({
-      conversation: conv,
+      conversation: {
+        ...convObj,
+        hostProfileId: aptHostProfId ? String(aptHostProfId) : undefined,
+      },
       messages,
       privacy: {
         phase,
@@ -148,6 +196,25 @@ export function createSocialRouter(getIO: () => SocketIOServer | null) {
       },
     });
   });
+
+  const markReadHandler = async (req: Request, res: Response) => {
+    const conv = await ConversationModel.findById(req.params.id);
+    if (!conv) throw new AppError(404, 'NOT_FOUND', 'Conversation not found');
+    const uid = req.auth!.userId;
+    if (String(conv.guestUserId) !== uid && String(conv.hostUserId) !== uid) {
+      throw new AppError(403, 'FORBIDDEN', 'Not a participant in this conversation');
+    }
+    if (String(conv.guestUserId) === uid) conv.unreadForGuest = 0;
+    else conv.unreadForHost = 0;
+    await conv.save();
+    await MessageModel.updateMany(
+      { conversationId: conv._id, senderUserId: { $ne: uid }, read: false },
+      { $set: { read: true } }
+    );
+    res.json({ ok: true, conversation: conv });
+  };
+  router.post('/conversations/:id/read', markReadHandler);
+  router.patch('/conversations/:id/read', markReadHandler);
 
   router.post('/conversations/:id/messages', async (req, res) => {
     const conv = await ConversationModel.findById(req.params.id);

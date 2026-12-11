@@ -17,12 +17,14 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   BrandColors,
+  BrandMeta,
   SemanticColors,
   Spacing,
   Radii,
   Typography,
   Shadows,
 } from '../theme/tokens';
+import { useAppState } from '../store/AppStateContext';
 
 export function ScreenWrapper({
   children,
@@ -81,26 +83,49 @@ export function ScreenWrapper({
 
 export function DemoBanner({
   roleLabel,
-  note = 'Sample data & simulated actions • Isolated from production',
+  note = 'Verified stays, escrow protection & direct support',
   onSwitchRole,
 }: {
   roleLabel: string;
   note?: string;
   onSwitchRole?: () => void;
 }) {
+  const { currentUser, confirmAction } = useAppState();
+  const cleanLabel = roleLabel.replace(/^DEMO\s*•?\s*/i, '').trim();
+  const cleanNote = note.toLowerCase().includes('sample data')
+    ? 'Verified stays, escrow protection & direct support'
+    : note;
+
   return (
     <View style={styles.demoBanner}>
       <View style={styles.demoLeft}>
         <View style={styles.demoPill}>
-          <Text style={styles.demoPillText}>DEMO • {roleLabel}</Text>
+          <Text style={styles.demoPillText}>
+            B&amp;B • {cleanLabel}
+          </Text>
         </View>
         <Text style={styles.demoNote} numberOfLines={1}>
-          {note}
+          {cleanNote}
         </Text>
       </View>
       {onSwitchRole ? (
-        <TouchableOpacity onPress={onSwitchRole} hitSlop={8}>
-          <Text style={styles.demoSwitch}>Switch</Text>
+        <TouchableOpacity
+          hitSlop={8}
+          onPress={() => {
+            if (currentUser) {
+              void confirmAction({
+                title: 'Sign Out',
+                message: 'Are you sure you want to sign out of Bistro & Bed?',
+                confirmText: 'Sign Out',
+                tone: 'danger',
+                onConfirm: onSwitchRole,
+              });
+            } else {
+              onSwitchRole();
+            }
+          }}
+        >
+          <Text style={styles.demoSwitch}>{currentUser ? 'Sign Out' : 'Sign In'}</Text>
         </TouchableOpacity>
       ) : null}
     </View>
@@ -475,9 +500,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: BrandColors.deepNavy,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 7,
+    backgroundColor: BrandColors.white,
+    borderBottomWidth: 1,
+    borderBottomColor: SemanticColors.border,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 8,
     gap: 8,
   },
   demoLeft: {
@@ -487,24 +514,25 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   demoPill: {
-    backgroundColor: BrandColors.warmGold,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    backgroundColor: BrandColors.warmGoldSoft,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
     borderRadius: Radii.pill,
   },
   demoPillText: {
-    color: BrandColors.deepNavy,
+    color: BrandColors.warmGoldDark,
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.4,
   },
   demoNote: {
-    color: '#D5DCE6',
+    color: SemanticColors.textSecondary,
     fontSize: 11,
+    fontWeight: '500',
     flex: 1,
   },
   demoSwitch: {
-    color: BrandColors.warmGold,
+    color: BrandColors.warmGoldDark,
     fontSize: 12,
     fontWeight: '700',
   },

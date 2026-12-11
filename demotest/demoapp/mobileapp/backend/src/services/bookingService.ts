@@ -9,8 +9,51 @@ import {
   RefundRecordModel,
   SettlementJobModel,
 } from '../models/Finance';
-import { NotificationModel } from '../models/Social';
+import { NotificationModel, ReviewModel } from '../models/Social';
 import { UserModel } from '../models/User';
+import { issueRazorpayTestRefundIfApplicable } from './paymentService';
+
+export async function attachAvailabilityToApartments<T extends { _id: unknown }>(apartments: T[]) {
+  if (apartments.length === 0) return [];
+  const aptIds = apartments.map((a) => a._id);
+  const days = await AvailabilityDayModel.find({
+    apartmentId: { $in: aptIds },
+    $or: [
+      { state: { $in: ['booked', 'blocked'] } },
+      { holdExpiresAt: { $gt: new Date() } },
+      { customNightlyPaise: { $gt: 0 } },
+    ],
+  })
+    .select('apartmentId unitId date state note customNightlyPaise')
+    .lean();
+
+  const byApt = new Map<string, typeof days>();
+  for (const day of days) {
+    const key = String(day.apartmentId);
+    const list = byApt.get(key) || [];
+    list.push(day);
+    byApt.set(key, list);
+  }
+  return apartments.map((apt) => ({
+    ...apt,
+    availabilityDays: byApt.get(String(apt._id)) || [],
+  }));
+}
+
+export async function recalculateApartmentRating(apartmentId: mongoose.Types.ObjectId | string) {
+  const reviews = await ReviewModel.find({
+    apartmentId,
+    hiddenByAdmin: { $ne: true },
+  })
+    .select('rating')
+    .lean();
+  const reviewCount = reviews.length;
+  const rating =
+    reviewCount > 0
+      ? Number((reviews.reduce((s, r) => s + r.rating, 0) / reviewCount).toFixed(2))
+      : 5.0;
+  await ApartmentModel.updateOne({ _id: apartmentId }, { $set: { rating, reviewCount } });
+}
 import { sendExpoPushToUser } from './mediaPushService';
 
 export function enumerateStayNights(checkInDate: string, checkOutDate: string): string[] {
@@ -53,17 +96,28 @@ export function computeBookingQuote(params: {
   promoCode?: string;
   commissionConfigPaise?: number;
   proGuestDiscountPct?: number;
+  customRatesByDate?: Record<string, number>;
 }) {
-  const { apartment, nightsList, promoCode, proGuestDiscountPct = 0 } = params;
+  const {
+    apartment,
+    nightsList,
+    promoCode,
+    proGuestDiscountPct = 0,
+    customRatesByDate = {},
+  } = params;
   const nights = nightsList.length;
 
   let nightlySubtotalPaise = 0;
   for (const dateStr of nightsList) {
-    const day = new Date(`${dateStr}T00:00:00Z`).getUTCDay();
-    const isWeekend = day === 5 || day === 6; // Fri/Sat nights
-    nightlySubtotalPaise += isWeekend
-      ? apartment.weekendRatePaise
-      : apartment.nightlyRatePaise;
+    if (customRatesByDate[dateStr] && customRatesByDate[dateStr] > 0) {
+      nightlySubtotalPaise += customRatesByDate[dateStr];
+    } else {
+      const day = new Date(`${dateStr}T00:00:00Z`).getUTCDay();
+      const isWeekend = day === 5 || day === 6; // Fri/Sat nights
+      nightlySubtotalPaise += isWeekend
+        ? apartment.weekendRatePaise
+        : apartment.nightlyRatePaise;
+    }
   }
 
   const cleaningFeePaise = apartment.cleaningFeePaise;
@@ -165,11 +219,26 @@ export async function createBookingWithAtomicHold(params: {
   );
   const isProGuest = priorPropertyBookings >= PRO_GUEST_REQUIRED_STAYS;
 
+  const customOverrideDays = await AvailabilityDayModel.find({
+    apartmentId: apartment._id,
+    date: { $in: nightsList },
+    customNightlyPaise: { $gt: 0 },
+  })
+    .select('date unitId customNightlyPaise')
+    .lean();
+  const customRatesByDate: Record<string, number> = {};
+  for (const d of customOverrideDays) {
+    if (!params.preferredUnitId || String(d.unitId) === params.preferredUnitId) {
+      customRatesByDate[d.date] = d.customNightlyPaise!;
+    }
+  }
+
   const quote = computeBookingQuote({
     apartment,
     nightsList,
     promoCode: params.promoCode,
     proGuestDiscountPct: isProGuest ? PRO_GUEST_DISCOUNT_PCT : 0,
+    customRatesByDate,
   });
 
   const holdMinutes = apartment.instantBook
@@ -200,6 +269,7 @@ export async function createBookingWithAtomicHold(params: {
         const conflicts = await AvailabilityDayModel.countDocuments({
           unitId: unit._id,
           date: { $in: nightsList },
+          state: { $in: ['held', 'booked', 'blocked'] },
         }).session(session);
 
         if (conflicts === 0) {
@@ -217,6 +287,16 @@ export async function createBookingWithAtomicHold(params: {
         );
       }
 
+      // Remove price-only overrides on the claimed unit before atomic insert
+      await AvailabilityDayModel.deleteMany(
+        {
+          unitId: chosenUnit._id,
+          date: { $in: nightsList },
+          state: 'price_override',
+        },
+        { session }
+      );
+
       const bookingId = new mongoose.Types.ObjectId();
       const reference = `RV-${new Date().getUTCFullYear()}-${Math.floor(1000 + Math.random() * 8999)}-${String(bookingId).slice(-3).toUpperCase()}`;
 
@@ -229,6 +309,7 @@ export async function createBookingWithAtomicHold(params: {
             state: 'held',
             bookingId,
             holdExpiresAt,
+            customNightlyPaise: customRatesByDate[date],
           })),
           { session }
         );
@@ -630,6 +711,14 @@ export async function changeGuestBookingDates(params: {
       }
 
       await AvailabilityDayModel.deleteMany({ bookingId: booking._id }, { session });
+      await AvailabilityDayModel.deleteMany(
+        {
+          unitId: booking.unitId,
+          date: { $in: nightsList },
+          state: 'price_override',
+        },
+        { session }
+      );
       const dayState = booking.paymentStatus === 'captured' ? 'booked' : 'held';
       await AvailabilityDayModel.insertMany(
         nightsList.map((date) => ({
@@ -652,6 +741,7 @@ export async function changeGuestBookingDates(params: {
         commissionConfigPaise: booking.commissionPaise,
       });
 
+      const previousGross = booking.grossAmountPaise;
       booking.checkInDate = params.checkInDate;
       booking.checkOutDate = params.checkOutDate;
       booking.nights = quote.nights;
@@ -670,6 +760,31 @@ export async function changeGuestBookingDates(params: {
         at: new Date(),
       });
       await booking.save({ session });
+
+      if (booking.paymentStatus === 'captured' && quote.grossAmountPaise !== previousGross) {
+        const attempt = await PaymentAttemptModel.findOne({
+          bookingId: booking._id,
+          status: 'captured',
+        }).session(session);
+        if (attempt) {
+          attempt.grossAmountPaise = quote.grossAmountPaise;
+          attempt.gatewayFeePaise = quote.gatewayFeePaise;
+          attempt.hostPayablePaise = quote.hostPayablePaise;
+          await attempt.save({ session });
+        }
+        await CommissionLedgerModel.create(
+          [
+            {
+              bookingId: booking._id,
+              bookingReference: booking.reference,
+              entryType: 'capture',
+              amountPaise: quote.grossAmountPaise - previousGross,
+              note: `Stay date adjustment (${params.checkInDate} -> ${params.checkOutDate})`,
+            },
+          ],
+          { session }
+        );
+      }
 
       await NotificationModel.create(
         [
@@ -707,6 +822,34 @@ export async function cancelGuestBookingWithRefund(params: {
   bookingId: string;
   guestUserId: string;
 }) {
+  const existing = await BookingModel.findById(params.bookingId).lean();
+  if (!existing) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+  const existingAttempt = await PaymentAttemptModel.findOne({
+    bookingId: existing._id,
+    status: { $in: ['captured', 'partially_refunded'] },
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  const isPreCaptured = existing.paymentStatus === 'captured' || existing.paymentStatus === 'partially_refunded';
+  const remaining = Math.max(0, existing.grossAmountPaise - (existing.refundAmountPaise || 0));
+  const rawPolicyPaise = isPreCaptured
+    ? existing.cancellationPolicySnapshot === 'Flexible'
+      ? existing.grossAmountPaise
+      : existing.cancellationPolicySnapshot === 'Moderate'
+      ? Math.round(existing.grossAmountPaise * 0.5)
+      : 0
+    : 0;
+  const estRefundPaise = Math.min(remaining, rawPolicyPaise);
+  const resolvedRefundId =
+    estRefundPaise > 0
+      ? await issueRazorpayTestRefundIfApplicable({
+          providerPaymentId: existingAttempt?.providerPaymentId,
+          amountPaise: estRefundPaise,
+          note: `${existing.cancellationPolicySnapshot} guest cancellation (${existing.reference})`,
+        })
+      : undefined;
+
   const session = await mongoose.startSession();
   try {
     let result: IBooking | null = null;
@@ -720,28 +863,36 @@ export async function cancelGuestBookingWithRefund(params: {
         throw new AppError(409, 'CANNOT_CANCEL', 'Booking cannot be cancelled in current state');
       }
 
-      const isCaptured = booking.paymentStatus === 'captured';
-      const refundPaise = isCaptured
+      const isCaptured =
+        booking.paymentStatus === 'captured' || booking.paymentStatus === 'partially_refunded';
+      const alreadyRefunded = booking.refundAmountPaise || 0;
+      const remainingRefundable = Math.max(0, booking.grossAmountPaise - alreadyRefunded);
+      const policyPaise = isCaptured
         ? booking.cancellationPolicySnapshot === 'Flexible'
           ? booking.grossAmountPaise
           : booking.cancellationPolicySnapshot === 'Moderate'
           ? Math.round(booking.grossAmountPaise * 0.5)
           : 0
         : 0;
+      const refundPaise = Math.min(remainingRefundable, policyPaise);
 
       booking.status = 'cancelled_by_guest';
       booking.holdExpiresAt = undefined;
       if (refundPaise > 0) {
-        booking.refundAmountPaise = refundPaise;
+        const totalRefunded = alreadyRefunded + refundPaise;
+        booking.refundAmountPaise = totalRefunded;
         booking.refundStatus = 'processed';
         booking.paymentStatus =
-          refundPaise === booking.grossAmountPaise ? 'refunded' : 'partially_refunded';
+          totalRefunded >= booking.grossAmountPaise ? 'refunded' : 'partially_refunded';
         booking.hostPayablePaise = Math.max(
           0,
-          booking.grossAmountPaise - refundPaise - booking.commissionPaise
+          booking.grossAmountPaise - totalRefunded - booking.commissionPaise
         );
       } else if (isCaptured) {
-        booking.hostPayablePaise = Math.max(0, booking.grossAmountPaise - booking.commissionPaise);
+        booking.hostPayablePaise = Math.max(
+          0,
+          booking.grossAmountPaise - alreadyRefunded - booking.commissionPaise
+        );
       } else {
         booking.hostPayablePaise = 0;
       }
@@ -760,14 +911,20 @@ export async function cancelGuestBookingWithRefund(params: {
       if (refundPaise > 0) {
         const attempt = await PaymentAttemptModel.findOne({
           bookingId: booking._id,
-          status: 'captured',
-        }).session(session);
+          status: { $in: ['captured', 'partially_refunded'] },
+        })
+          .sort({ createdAt: -1 })
+          .session(session);
 
         if (attempt) {
-          const rfndId = `rfnd_demo_${Date.now()}`;
+          const rfndId = resolvedRefundId || `rfnd_test_${Date.now()}`;
+          const attemptTotal = Math.min(
+            attempt.grossAmountPaise,
+            (attempt.refundAmountPaise || 0) + refundPaise
+          );
           attempt.status =
-            refundPaise === attempt.grossAmountPaise ? 'refunded' : 'partially_refunded';
-          attempt.refundAmountPaise = refundPaise;
+            attemptTotal >= attempt.grossAmountPaise ? 'refunded' : 'partially_refunded';
+          attempt.refundAmountPaise = attemptTotal;
           attempt.refundStatus = 'processed';
           attempt.providerRefundId = rfndId;
           await attempt.save({ session });
@@ -801,6 +958,34 @@ export async function cancelGuestBookingWithRefund(params: {
         }
       }
 
+      await NotificationModel.insertMany(
+        [
+          {
+            userId: booking.guestUserId,
+            recipientRole: 'guest',
+            category: 'payment',
+            title:
+              refundPaise > 0
+                ? `Refund Initiated • ${booking.reference}`
+                : `Booking Cancelled • ${booking.reference}`,
+            body:
+              refundPaise > 0
+                ? `₹${Math.round(refundPaise / 100).toLocaleString('en-IN')} refunded under ${booking.cancellationPolicySnapshot} policy.`
+                : `Stay cancelled under ${booking.cancellationPolicySnapshot} policy.`,
+            deepLink: `/(guest)/booking/${booking._id}`,
+          },
+          {
+            userId: booking.hostUserId,
+            recipientRole: 'host',
+            category: 'booking',
+            title: `Guest Cancelled • ${booking.reference}`,
+            body: `Dates released back to your calendar${refundPaise > 0 ? ` • ₹${Math.round(refundPaise / 100).toLocaleString('en-IN')} refunded` : ''}.`,
+            deepLink: `/(host)/booking/${booking._id}`,
+          },
+        ],
+        { session }
+      );
+
       await AuditLogModel.create(
         [
           {
@@ -817,6 +1002,205 @@ export async function cancelGuestBookingWithRefund(params: {
 
       result = booking;
     });
+    if (result) {
+      const cancelledSnapshot: IBooking = result;
+      void sendExpoPushToUser({
+        userId: String(cancelledSnapshot.hostUserId),
+        title: `Guest Cancelled • ${cancelledSnapshot.reference}`,
+        body: 'Dates were released back to your calendar.',
+        deepLink: `/(host)/booking/${cancelledSnapshot._id}`,
+        channelId: 'bookings',
+      }).catch(() => undefined);
+    }
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}
+
+export async function issueHostBookingRefund(params: {
+  bookingId: string;
+  hostUserId: string;
+  refundAmountPaise: number;
+  cancelBooking: boolean;
+  reason: string;
+}) {
+  const preBooking = await BookingModel.findById(params.bookingId).lean();
+  if (!preBooking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+  if (String(preBooking.hostUserId) !== params.hostUserId) {
+    throw new AppError(403, 'FORBIDDEN', 'Host may only refund own bookings');
+  }
+  const preAttempt = await PaymentAttemptModel.findOne({
+    bookingId: preBooking._id,
+    status: { $in: ['captured', 'partially_refunded'] },
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  const preRemaining = Math.max(0, preBooking.grossAmountPaise - (preBooking.refundAmountPaise || 0));
+  const targetPaise = Math.min(params.refundAmountPaise, preRemaining);
+  if (targetPaise < 100) {
+    throw new AppError(409, 'NO_REFUNDABLE_BALANCE', 'Minimum ₹1 refundable balance required');
+  }
+
+  const resolvedRefundId = await issueRazorpayTestRefundIfApplicable({
+    providerPaymentId: preAttempt?.providerPaymentId,
+    amountPaise: targetPaise,
+    note: params.reason,
+  });
+
+  const session = await mongoose.startSession();
+  try {
+    let result: IBooking | null = null;
+    let appliedRefundPaise = 0;
+
+    await session.withTransaction(async () => {
+      const booking = await BookingModel.findById(params.bookingId).session(session);
+      if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+      if (String(booking.hostUserId) !== params.hostUserId) {
+        throw new AppError(403, 'FORBIDDEN', 'Host may only refund own bookings');
+      }
+      if (!['captured', 'partially_refunded'].includes(booking.paymentStatus)) {
+        throw new AppError(409, 'PAYMENT_NOT_REFUNDABLE', 'Only captured payments can be refunded');
+      }
+      if (booking.settlementStatus === 'settled') {
+        throw new AppError(
+          409,
+          'ALREADY_SETTLED',
+          'Payout has already settled to owner account; contact support to adjust.'
+        );
+      }
+
+      const alreadyRefunded = booking.refundAmountPaise || 0;
+      const remaining = Math.max(0, booking.grossAmountPaise - alreadyRefunded);
+      const refundPaise = Math.min(params.refundAmountPaise, remaining);
+      if (refundPaise < 100) {
+        throw new AppError(409, 'NO_REFUNDABLE_BALANCE', 'No refundable escrow balance remaining');
+      }
+      appliedRefundPaise = refundPaise;
+
+      const totalRefunded = alreadyRefunded + refundPaise;
+      booking.refundAmountPaise = totalRefunded;
+      booking.refundStatus = 'processed';
+      booking.paymentStatus =
+        totalRefunded >= booking.grossAmountPaise ? 'refunded' : 'partially_refunded';
+      booking.hostPayablePaise = Math.max(
+        0,
+        booking.grossAmountPaise - totalRefunded - booking.commissionPaise
+      );
+
+      const shouldCancel =
+        (params.cancelBooking || totalRefunded >= booking.grossAmountPaise) &&
+        ['awaiting_host_approval', 'awaiting_payment', 'confirmed'].includes(booking.status);
+      if (shouldCancel) {
+        booking.status = 'cancelled_by_host';
+        booking.holdExpiresAt = undefined;
+        await AvailabilityDayModel.deleteMany({ bookingId: booking._id }, { session });
+      }
+
+      booking.statusHistory.push({
+        status: booking.status,
+        changedByRole: 'host',
+        changedByUserId: booking.hostUserId,
+        note: `Host issued ₹${Math.round(refundPaise / 100).toLocaleString('en-IN')} refund: ${params.reason}`,
+        at: new Date(),
+      });
+      await booking.save({ session });
+
+      const attempt = await PaymentAttemptModel.findOne({
+        bookingId: booking._id,
+        status: { $in: ['captured', 'partially_refunded'] },
+      })
+        .sort({ createdAt: -1 })
+        .session(session);
+
+      if (attempt) {
+        const nextAttemptRefund = Math.min(
+          attempt.grossAmountPaise,
+          (attempt.refundAmountPaise || 0) + refundPaise
+        );
+        attempt.status =
+          nextAttemptRefund >= attempt.grossAmountPaise ? 'refunded' : 'partially_refunded';
+        attempt.refundAmountPaise = nextAttemptRefund;
+        attempt.refundStatus = 'processed';
+        attempt.providerRefundId = resolvedRefundId;
+        await attempt.save({ session });
+
+        await RefundRecordModel.create(
+          [
+            {
+              bookingId: booking._id,
+              paymentAttemptId: attempt._id,
+              amountPaise: refundPaise,
+              status: 'processed',
+              policyReason: `Owner refund: ${params.reason}`,
+              providerRefundId: resolvedRefundId,
+            },
+          ],
+          { session }
+        );
+      }
+
+      await CommissionLedgerModel.create(
+        [
+          {
+            bookingId: booking._id,
+            bookingReference: booking.reference,
+            entryType: 'refund',
+            amountPaise: -refundPaise,
+            note: `Host-issued refund (${resolvedRefundId}): ${params.reason}`,
+          },
+        ],
+        { session }
+      );
+
+      await NotificationModel.create(
+        [
+          {
+            userId: booking.guestUserId,
+            recipientRole: 'guest',
+            category: 'payment',
+            title: `Refund Issued by Owner • ${booking.reference}`,
+            body: `₹${Math.round(refundPaise / 100).toLocaleString('en-IN')} refunded (${params.reason}).`,
+            deepLink: `/(guest)/booking/${booking._id}`,
+          },
+        ],
+        { session }
+      );
+
+      await AuditLogModel.create(
+        [
+          {
+            actorUserId: booking.hostUserId,
+            actorRole: 'host',
+            action: 'HOST_REFUND_ISSUED',
+            entityType: 'Booking',
+            entityId: String(booking._id),
+            metadata: {
+              refundPaise,
+              cancelBooking: shouldCancel,
+              reason: params.reason,
+              providerRefundId: resolvedRefundId,
+            },
+          },
+        ],
+        { session }
+      );
+
+      result = booking;
+    });
+
+    if (result && appliedRefundPaise > 0) {
+      const refundedSnapshot: IBooking = result;
+      void sendExpoPushToUser({
+        userId: String(refundedSnapshot.guestUserId),
+        title: `Refund Issued • ${refundedSnapshot.reference}`,
+        body: `₹${Math.round(appliedRefundPaise / 100).toLocaleString('en-IN')} has been refunded to your payment method.`,
+        deepLink: `/(guest)/booking/${refundedSnapshot._id}`,
+        channelId: 'bookings',
+      }).catch(() => undefined);
+    }
+
     return result;
   } finally {
     await session.endSession();

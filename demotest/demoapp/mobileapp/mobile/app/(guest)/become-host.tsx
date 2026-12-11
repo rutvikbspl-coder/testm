@@ -83,8 +83,7 @@ const STEP_TITLES = [
 ];
 
 export default function BecomeHostWizardScreen() {
-  const { appMode, currentUser, becomeHost, zeroCommissionDemo, switchRole, showToast } =
-    useAppState();
+  const { appMode, currentUser, becomeHost, switchRole, showToast } = useAppState();
 
   if (!currentUser) {
     return (
@@ -171,10 +170,7 @@ export default function BecomeHostWizardScreen() {
 
   const earningsPreview = useMemo(() => {
     const sampleTwoNightsPaise = (nightlyNum * 2 + cleaningNum) * 100;
-    const commPaise = calculateCommissionPaise(
-      sampleTwoNightsPaise,
-      zeroCommissionDemo ? 0 : 100000
-    );
+    const commPaise = calculateCommissionPaise(sampleTwoNightsPaise, 100000);
     const netTwoNightsPaise = Math.max(0, sampleTwoNightsPaise - commPaise);
     const estMonthlyGrossPaise = nightlyNum * 12 * 100;
     return {
@@ -183,7 +179,7 @@ export default function BecomeHostWizardScreen() {
       netTwoNightsPaise,
       estMonthlyGrossPaise,
     };
-  }, [nightlyNum, cleaningNum, zeroCommissionDemo]);
+  }, [nightlyNum, cleaningNum]);
 
   const toggleInList = (list: string[], setList: (v: string[]) => void, item: string) => {
     setList(list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
@@ -255,7 +251,8 @@ export default function BecomeHostWizardScreen() {
         gstin: gstin.trim().toUpperCase() || undefined,
         ifscCode: cleanIfsc,
         accountNumberMasked: `•••• ${last4Acct}`,
-        propertyDocName: 'Property_Ownership_NOC.pdf',
+        propertyDocName: propertyDocUrl ? 'Property_Doc_Cloudinary.jpg' : 'Property_Ownership_NOC.pdf',
+        propertyDocUrl: propertyDocUrl || undefined,
       },
       {
         bio: hostBio.trim(),
@@ -263,7 +260,8 @@ export default function BecomeHostWizardScreen() {
         kycVerification: {
           idType: 'Aadhaar',
           idNumberMasked: `XXXX-XXXX-${cleanAadhaar.slice(-4)}`,
-          documentFileName: 'Aadhaar_Front_Back.pdf',
+          documentFileName: aadhaarDocUrl ? 'Aadhaar_Cloudinary.jpg' : 'Aadhaar_Front_Back.pdf',
+          documentUrl: aadhaarDocUrl || undefined,
           selfieVerified: true,
           status: 'verified',
           verifiedAt: new Date().toISOString(),
@@ -344,8 +342,8 @@ export default function BecomeHostWizardScreen() {
       }
     >
       <DemoBanner
-        roleLabel="AIRBNB-STYLE OWNER ONBOARDING"
-        note="Same account works for Guest & Owner — switch anytime"
+        roleLabel="HOST ONBOARDING"
+        note="Same account works for Guest & Host — switch anytime"
       />
       <AppHeader
         title="Become a Bistro & Bed Owner"
@@ -394,7 +392,7 @@ export default function BecomeHostWizardScreen() {
               />
               <Text style={styles.heroTitle}>It’s easy to get started on Bistro &amp; Bed</Text>
               <Text style={styles.heroSub}>
-                Just like Airbnb, you apply once with your existing Guest account and switch smoothly between Guest trips and Owner operations anytime.
+                Apply once with your existing Guest account and switch smoothly between Guest trips and Hosting operations anytime.
               </Text>
               <View style={styles.heroSteps}>
                 <View style={styles.heroStepItem}>
@@ -668,9 +666,9 @@ export default function BecomeHostWizardScreen() {
 
               <View style={styles.earningsBox}>
                 <View style={styles.earningsTop}>
-                  <Text style={styles.earningsTitle}>Airbnb-Style Earnings Estimate</Text>
+                  <Text style={styles.earningsTitle}>Host Earnings Estimate</Text>
                   <Badge
-                    label={zeroCommissionDemo ? '₹0 Promo Mode' : 'Standard Fee'}
+                    label="Standard Fee"
                     bg={BrandColors.warmGoldSoft}
                     fg={BrandColors.warmGoldDark}
                   />

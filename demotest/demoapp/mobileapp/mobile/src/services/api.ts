@@ -166,8 +166,9 @@ export const roamverlyApi = {
   guestSelfCheckOut: (bookingId: string) => apiClient.post(`/bookings/${bookingId}/check-out`),
   getPaymentConfig: () => apiClient.get('/payments/config'),
   createPaymentOrder: (bookingId: string, method: 'UPI' | 'Card' | 'NetBanking') =>
-    apiClient.post('/payments/orders', { bookingId, method }),
-  verifyPayment: (payload: Record<string, unknown>) => apiClient.post('/payments/verify', payload),
+    apiClient.post('/payments/orders', { bookingId, method }, { timeout: 25000 }),
+  verifyPayment: (payload: Record<string, unknown>) =>
+    apiClient.post('/payments/verify', payload, { timeout: 25000 }),
   getGuestPaymentsHistory: () => apiClient.get('/payments/history'),
   getMyReviews: () => apiClient.get('/reviews/mine'),
   submitReview: (payload: {
@@ -200,25 +201,53 @@ export const roamverlyApi = {
 
   // Host Operations
   hostOnboarding: (payload: Record<string, unknown>) => apiClient.post('/host/onboarding', payload),
+  updateHostProfile: (payload: Record<string, unknown>) => apiClient.patch('/host/profile', payload),
   getHostDashboard: () => apiClient.get('/host/dashboard'),
   getHostApartments: () => apiClient.get('/host/apartments'),
   createHostApartment: (payload: Record<string, unknown>) => apiClient.post('/host/apartments', payload),
   updateHostApartment: (id: string, payload: Record<string, unknown>) =>
     apiClient.patch(`/host/apartments/${id}`, payload),
+  deleteHostApartment: (id: string) => apiClient.delete(`/host/apartments/${id}`),
   updateHostApartmentStatus: (id: string, status: 'published' | 'paused') =>
     apiClient.patch(`/host/apartments/${id}/status`, { status }),
+  addHostUnit: (apartmentId: string, payload: { unitCode: string; floor: string; unitLabel?: string; nightlyRatePaise?: number }) =>
+    apiClient.post(`/host/apartments/${apartmentId}/units`, payload),
+  updateHostUnit: (apartmentId: string, unitId: string, payload: Record<string, unknown>) =>
+    apiClient.patch(`/host/apartments/${apartmentId}/units/${unitId}`, payload),
+  updateHostCalendarDay: (
+    apartmentId: string,
+    payload: { unitId?: string; date: string; action: 'block' | 'unblock' | 'price'; customNightlyPaise?: number; note?: string }
+  ) => apiClient.put(`/host/apartments/${apartmentId}/calendar`, payload),
   updateHostApartmentPricing: (id: string, payload: Record<string, unknown>) =>
     apiClient.patch(`/host/apartments/${id}/pricing`, payload),
   getHostBookings: () => apiClient.get('/host/bookings'),
+  updateHostBooking: (id: string, payload: Record<string, unknown>) =>
+    apiClient.patch(`/host/bookings/${id}`, payload),
+  updateHostBookingRoomKey: (
+    id: string,
+    payload: { roomAccessCode?: string; keyShareStatus?: 'locked' | 'unlocked'; regenerate?: boolean }
+  ) => apiClient.patch(`/host/bookings/${id}/room-key`, payload),
   respondHostBooking: (id: string, decision: 'accept' | 'decline') =>
     apiClient.post(`/host/bookings/${id}/decision`, { decision }),
   assignHostUnit: (id: string, unitId: string) =>
     apiClient.post(`/host/bookings/${id}/assign-unit`, { unitId }),
   verifyHostCheckIn: (id: string) => apiClient.post(`/host/bookings/${id}/check-in`),
   verifyHostCheckOut: (id: string) => apiClient.post(`/host/bookings/${id}/check-out`),
+  markHostNoShow: (id: string) => apiClient.post(`/host/bookings/${id}/no-show`),
+  sendHostBookingReachOut: (id: string, payload: { title: string; message: string }) =>
+    apiClient.post(`/host/bookings/${id}/reach-out`, payload),
+  refundHostBooking: (
+    id: string,
+    payload: { refundAmountPaise: number; cancelBooking: boolean; reason: string }
+  ) => apiClient.post(`/host/bookings/${id}/refund`, payload),
+  advanceHostSettlement: (id: string) => apiClient.post(`/host/bookings/${id}/advance-settlement`),
+  createHostOfflineBooking: (payload: Record<string, unknown>) =>
+    apiClient.post('/host/bookings/offline', payload),
   getHostEarnings: () => apiClient.get('/host/earnings'),
+  getHostReviews: () => apiClient.get('/host/reviews'),
   replyReview: (id: string, reply: string) => apiClient.post(`/host/reviews/${id}/reply`, { reply }),
-  reportReview: (id: string) => apiClient.post(`/host/reviews/${id}/report`),
+  reportReview: (id: string, reason?: string) =>
+    apiClient.post(`/host/reviews/${id}/report`, { reason }),
 
   // Messaging, Notifications & Media
   trackApartmentInterest: (
@@ -226,9 +255,11 @@ export const roamverlyApi = {
     payload: { action: 'view' | 'search'; query?: string }
   ) => apiClient.post(`/apartments/${apartmentId}/track-interest`, payload),
   getConversations: () => apiClient.get('/conversations'),
-  createConversation: (apartmentId: string, bookingReference?: string) =>
-    apiClient.post('/conversations', { apartmentId, bookingReference }),
+  createConversation: (apartmentId: string, bookingReference?: string, guestUserId?: string) =>
+    apiClient.post('/conversations', { apartmentId, bookingReference, guestUserId }),
   getMessages: (conversationId: string) => apiClient.get(`/conversations/${conversationId}/messages`),
+  markConversationRead: (conversationId: string) =>
+    apiClient.post(`/conversations/${conversationId}/read`),
   sendMessage: (conversationId: string, text: string, attachmentUrl?: string) =>
     apiClient.post(`/conversations/${conversationId}/messages`, { text, attachmentUrl }),
   getNotifications: () => apiClient.get('/notifications'),
@@ -248,8 +279,29 @@ export const roamverlyApi = {
   uploadMediaAsset: (payload: { dataUri: string; folder?: string; fileName?: string }) =>
     apiClient.post('/media/upload', payload),
 
-  // Admin (Option 1 Read-Only)
+  // Support (Guest & Host)
+  getSupportTickets: (role?: 'guest' | 'host') =>
+    apiClient.get('/support/tickets', { params: role ? { role } : undefined }),
+  createSupportTicket: (payload: {
+    role: 'guest' | 'host';
+    category: 'payment_refund' | 'booking_issue' | 'payout_escrow' | 'property_safety' | 'account_general';
+    bookingReference?: string;
+    subject: string;
+    message: string;
+  }) => apiClient.post('/support/tickets', payload),
+
+  // Admin (Option 1 Read-Only Payments + Hosts Directory + Review Moderation)
   getAdminPaymentsOverview: () => apiClient.get('/admin/payments/overview'),
   getAdminPaymentsList: () => apiClient.get('/admin/payments'),
   getAdminPaymentDetails: (id: string) => apiClient.get(`/admin/payments/${id}`),
+  getAdminHostsList: () => apiClient.get('/admin/hosts'),
+  getAdminHostDetails: (id: string) => apiClient.get(`/admin/hosts/${id}`),
+  getAdminReviews: () => apiClient.get('/admin/reviews'),
+  moderateAdminReview: (id: string, payload: Record<string, unknown>) =>
+    apiClient.patch(`/admin/reviews/${id}`, payload),
+  deleteAdminReview: (id: string) => apiClient.delete(`/admin/reviews/${id}`),
 };
+
+export function getBrandLogoUrl() {
+  return `${API_BASE_URL}/brand-logo.png`;
+}

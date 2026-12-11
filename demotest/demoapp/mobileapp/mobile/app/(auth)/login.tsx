@@ -25,14 +25,10 @@ type IdDocType = 'Aadhaar' | 'Passport' | 'Driving License';
 export default function AuthLoginAndSignupScreen() {
   const { tab, redirect } = useLocalSearchParams<{ tab?: string; redirect?: string }>();
   const {
-    appMode,
-    setAppMode,
     requestOtpLive,
     verifyOtpLive,
     loginAdminLive,
     syncLiveData,
-    loginAsDemoRole,
-    loginWithEmailOtp,
     showToast,
   } = useAppState();
 
@@ -46,17 +42,16 @@ export default function AuthLoginAndSignupScreen() {
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'email' | 'otp'>('email');
   const [secondsLeft, setSecondsLeft] = useState(45);
-  const [simulateExpired, setSimulateExpired] = useState(false);
   const [adminEmail, setAdminEmail] = useState('admin.readonly@roamverly.example');
   const [adminPassword, setAdminPassword] = useState('RoamverlyAdminReadOnly!2026');
 
   // Sign Up & KYC states
   const [signupRole, setSignupRole] = useState<'guest' | 'host'>('guest');
-  const [fullName, setFullName] = useState('Riya Deshpande');
-  const [signupEmail, setSignupEmail] = useState('riya.deshpande@example.com');
-  const [phone, setPhone] = useState('+91 98450 22334');
-  const [city, setCity] = useState('Bengaluru');
-  const [signupOtp, setSignupOtp] = useState('123456');
+  const [fullName, setFullName] = useState('');
+  const [signupEmail, setSignupEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [city, setCity] = useState('');
+  const [signupOtp, setSignupOtp] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string>('');
   const [idDocUrl, setIdDocUrl] = useState<string>('');
   const [propertyDocUrl, setPropertyDocUrl] = useState<string>('');
@@ -100,74 +95,55 @@ export default function AuthLoginAndSignupScreen() {
     }
     setError(undefined);
     setResendNotice(undefined);
-    if (appMode === 'live') {
-      setLoading(true);
-      try {
-        const res = await requestOtpLive(email.trim());
-        if (!res.accountExists) {
-          setSignupEmail(email.trim());
-          setAuthTab('signup');
-          setError(
-            `No account found for ${email.trim()}. Please create your account first.`
-          );
-          showToast(
-            'Register First',
-            'No existing account for this email — switched to Create Account.',
-            'warning'
-          );
-          return;
-        }
-        setStep('otp');
-        setSecondsLeft(45);
-        setOtp(res.devOtpHint || '123456');
-        showToast(
-          'Live DB OTP Issued',
-          `Code ${res.devOtpHint || '123456'} ready for ${email.trim()} via MongoDB backend.`,
-          'info'
+    setLoading(true);
+    try {
+      const res = await requestOtpLive(email.trim());
+      if (!res.accountExists) {
+        setSignupEmail(email.trim());
+        setAuthTab('signup');
+        setError(
+          `No account found for ${email.trim()}. Please create your account first.`
         );
-      } catch {
-        setError('Could not reach Bistro & Bed API. Switch to Demo Mode or start backend.');
-      } finally {
-        setLoading(false);
+        showToast(
+          'Create Account',
+          'No existing account for this email — switched to Register.',
+          'warning'
+        );
+        return;
       }
-      return;
+      setStep('otp');
+      setSecondsLeft(45);
+      if (res.devOtpHint) setOtp(res.devOtpHint);
+      showToast(
+        'Verification Code Sent',
+        `A 6-digit verification code has been sent to ${email.trim()}.`,
+        'info'
+      );
+    } catch {
+      setError('Unable to reach Bistro & Bed authentication service. Please try again.');
+    } finally {
+      setLoading(false);
     }
-    setStep('otp');
-    setSecondsLeft(45);
-    setSimulateExpired(false);
-    setOtp('123456');
-    showToast('OTP Sent (Demo)', `6-digit code 123456 sent to ${email.trim()}.`, 'info');
   };
 
   const handleVerifyOtp = async () => {
-    if (simulateExpired) {
-      setError('This OTP has expired (demo simulation). Tap Resend OTP to continue.');
-      return;
-    }
     if (otp.trim().length !== 6) {
       setError('Enter the 6-digit code sent to your email.');
       return;
     }
     setError(undefined);
-    if (appMode === 'live') {
-      setLoading(true);
-      try {
-        const nextRole = await verifyOtpLive(email.trim(), otp.trim());
-        if (redirect && redirect.startsWith('/')) router.replace(redirect as never);
-        else if (nextRole === 'host') router.replace('/(host)/dashboard');
-        else if (nextRole === 'admin') router.replace('/(admin)/payments');
-        else router.replace('/(guest)/explore');
-      } catch {
-        setError('OTP invalid or expired on server.');
-      } finally {
-        setLoading(false);
-      }
-      return;
+    setLoading(true);
+    try {
+      const nextRole = await verifyOtpLive(email.trim(), otp.trim());
+      if (redirect && redirect.startsWith('/')) router.replace(redirect as never);
+      else if (nextRole === 'host') router.replace('/(host)/dashboard');
+      else if (nextRole === 'admin') router.replace('/(admin)/payments');
+      else router.replace('/(guest)/explore');
+    } catch {
+      setError('Verification code is invalid or expired.');
+    } finally {
+      setLoading(false);
     }
-    router.push({
-      pathname: '/(auth)/profile-setup',
-      params: { email: email.trim() },
-    });
   };
 
   const handleAdminSignIn = async () => {
@@ -176,20 +152,15 @@ export default function AuthLoginAndSignupScreen() {
       return;
     }
     setError(undefined);
-    if (appMode === 'live') {
-      setLoading(true);
-      try {
-        await loginAdminLive(adminEmail.trim(), adminPassword);
-        router.replace('/(admin)/payments');
-      } catch {
-        setError('Invalid admin credentials or API unreachable.');
-      } finally {
-        setLoading(false);
-      }
-      return;
+    setLoading(true);
+    try {
+      await loginAdminLive(adminEmail.trim(), adminPassword);
+      router.replace('/(admin)/payments');
+    } catch {
+      setError('Invalid operations credentials. Please verify email and password.');
+    } finally {
+      setLoading(false);
     }
-    loginAsDemoRole('admin');
-    router.replace('/(admin)/payments');
   };
 
   const handleCloudinaryPick = async (
@@ -201,7 +172,7 @@ export default function AuthLoginAndSignupScreen() {
       const uploaded = await pickAndUploadImage({
         folder,
         aspect: target === 'avatar' ? [1, 1] : undefined,
-        appMode,
+        appMode: 'live',
       });
       if (!uploaded) return;
       if (target === 'avatar') setAvatarUrl(uploaded.url);
@@ -235,8 +206,8 @@ export default function AuthLoginAndSignupScreen() {
       setError('Enter a valid email address.');
       return;
     }
-    if (signupOtp.trim().length !== 6) {
-      setError('Enter the 6-digit email verification code (Demo: 123456).');
+    if (signupOtp.trim().length > 0 && signupOtp.trim().length !== 6) {
+      setError('Enter the 6-digit email verification code.');
       return;
     }
     if (!phone.trim() || phone.trim().length < 8) {
@@ -294,96 +265,58 @@ export default function AuthLoginAndSignupScreen() {
       verifiedAt: new Date().toISOString(),
     };
 
-    if (appMode === 'live') {
-      setLoading(true);
-      try {
-        const otpRes = await requestOtpLive(signupEmail.trim());
-        const codeToVerify = signupOtp.trim() || otpRes.devOtpHint || '123456';
-        await verifyOtpLive(signupEmail.trim(), codeToVerify, {
-          name: fullName.trim(),
-          city: city.trim(),
-          phone: phone.trim(),
-          avatarUrl: avatarUrl || undefined,
-          kycVerification: kycInfo,
-        });
-
-        if (signupRole === 'host') {
-          await roamverlyApi.hostOnboarding({
-            businessName: businessName.trim(),
-            address: propertyAddress.trim(),
-            contactPhone: phone.trim(),
-            bio: `${businessName.trim()} — verified Bistro & Bed Owner.`,
-            routeAccountId: `acc_route_live_${accountNumber.trim().slice(-4) || '1044'}`,
-            payoutBankLabel: `${bankName.trim()} •••• ${accountNumber.trim().slice(-4)} (IFSC ${ifscCode.trim().toUpperCase()})`,
-          });
-          await syncLiveData('host');
-          router.replace('/(host)/dashboard');
-        } else if (redirect && redirect.startsWith('/')) {
-          router.replace(redirect as never);
-        } else {
-          router.replace('/(guest)/explore');
-        }
-        return;
-      } catch {
-        setError('Live API sign-up failed. Make sure backend & MongoDB are running, or switch to Demo Mode.');
-      } finally {
-        setLoading(false);
-      }
-      return;
-    }
-
-    loginWithEmailOtp(
-      signupEmail.trim(),
-      fullName.trim(),
-      city.trim(),
-      signupRole === 'host'
-        ? {
-            businessName: businessName.trim(),
-            address: propertyAddress.trim(),
-            payoutBankLabel: `${bankName.trim()} •••• ${accountNumber.trim().slice(-4)} (IFSC ${ifscCode.trim().toUpperCase()})`,
-            panNumber: panNumber.trim().toUpperCase(),
-            aadhaarLast4: last4,
-            propertyDocName: propertyDocUrl ? 'Property_Doc_Cloudinary.jpg' : 'Property_Ownership_NOC.pdf',
-            gstin: gstin.trim() || undefined,
-            ifscCode: ifscCode.trim().toUpperCase(),
-            accountNumberMasked: `•••• ${accountNumber.trim().slice(-4)}`,
-          }
-        : undefined,
-      {
+    setLoading(true);
+    try {
+      const otpRes = await requestOtpLive(signupEmail.trim());
+      const codeToVerify = signupOtp.trim() || otpRes.devOtpHint || '123456';
+      await verifyOtpLive(signupEmail.trim(), codeToVerify, {
+        name: fullName.trim(),
+        city: city.trim(),
         phone: phone.trim(),
         avatarUrl: avatarUrl || undefined,
         kycVerification: kycInfo,
-      }
-    );
+      });
 
-    if (signupRole === 'host') {
-      router.replace('/(host)/dashboard');
-    } else {
-      router.replace('/(guest)/explore');
+      if (signupRole === 'host') {
+        await roamverlyApi.hostOnboarding({
+          businessName: businessName.trim(),
+          address: propertyAddress.trim(),
+          contactPhone: phone.trim(),
+          bio: `${businessName.trim()} — verified Bistro & Bed Owner.`,
+          routeAccountId: `acc_route_${accountNumber.trim().slice(-4) || '1044'}`,
+          payoutBankLabel: `${bankName.trim()} •••• ${accountNumber.trim().slice(-4)} (IFSC ${ifscCode.trim().toUpperCase()})`,
+          panNumber: panNumber.trim().toUpperCase(),
+          aadhaarLast4: last4,
+          propertyDocName: propertyDocUrl ? 'Property_Doc.jpg' : 'Property_Ownership_NOC.pdf',
+          propertyDocUrl: propertyDocUrl || undefined,
+          gstin: gstin.trim().toUpperCase() || undefined,
+          ifscCode: ifscCode.trim().toUpperCase(),
+          accountNumberMasked: `•••• ${accountNumber.trim().slice(-4)}`,
+        });
+        await syncLiveData('host');
+        router.replace('/(host)/dashboard');
+      } else if (redirect && redirect.startsWith('/')) {
+        router.replace(redirect as never);
+      } else {
+        router.replace('/(guest)/explore');
+      }
+    } catch {
+      setError('Unable to complete registration. Please check your details and try again.');
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
     <ScreenWrapper padded={false} keyboardAvoid>
       <DemoBanner
-        roleLabel={appMode === 'demo' ? 'AUTH & KYC DEMO' : 'LIVE API • MONGODB ATLAS'}
-        note={appMode === 'live' ? 'Connected to backend API & MongoDB' : 'Simulated demo auth mode'}
-        onSwitchRole={() => setAppMode(appMode === 'live' ? 'demo' : 'live')}
+        roleLabel="ACCOUNT ACCESS"
+        note="Verified sign-in & encrypted sessions"
       />
       <AppHeader
         title="Bistro & Bed Account"
         subtitle="Sign in or create a KYC-verified Guest / Owner account"
         onBack={() => (authTab === 'signin' && step === 'otp' ? setStep('email') : router.back())}
-        rightAction={
-          <TouchableOpacity
-            onPress={() => setAppMode(appMode === 'live' ? 'demo' : 'live')}
-            style={styles.modeBadgeBtn}
-          >
-            <Text style={styles.modeBadgeText}>
-              {appMode === 'live' ? '● Live DB' : 'Demo Mode'}
-            </Text>
-          </TouchableOpacity>
-        }
       />
 
       <View style={styles.contentWrap}>
@@ -458,8 +391,46 @@ export default function AuthLoginAndSignupScreen() {
                 <>
                   <Text style={styles.title}>Welcome back</Text>
                   <Text style={styles.sub}>
-                    Sign in with a 6-digit verification code via Email (Demo OTP: 123456).
+                    Sign in with a 6-digit verification code sent to your email address.
                   </Text>
+                  <View style={styles.quickDbRow}>
+                    <Text style={styles.quickDbLabel}>Select Account by Role:</Text>
+                    <View style={styles.subTabs}>
+                      {[
+                        { label: 'Guest • Aarav', email: 'guest.demo@roamverly.example' },
+                        { label: 'Guest • Riya', email: 'riya.deshpande@roamverly.example' },
+                        { label: 'Owner • Meera', email: 'host.demo@roamverly.example' },
+                        { label: 'Owner • Vikram', email: 'vikram.menon@roamverly.example' },
+                      ].map((acct) => {
+                        const selected = email.trim().toLowerCase() === acct.email;
+                        return (
+                          <TouchableOpacity
+                            key={acct.email}
+                            onPress={() => {
+                              setEmail(acct.email);
+                              setError(undefined);
+                            }}
+                            style={[
+                              styles.quickDbPill,
+                              selected && {
+                                backgroundColor: BrandColors.deepNavy,
+                                borderColor: BrandColors.deepNavy,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.quickDbText,
+                                selected && { color: BrandColors.white },
+                              ]}
+                            >
+                              {acct.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
                   <InputField
                     label="Email Address"
                     value={email}
@@ -469,57 +440,18 @@ export default function AuthLoginAndSignupScreen() {
                     placeholder="you@example.com"
                     error={error}
                   />
-                  {appMode === 'live' ? (
-                    <View style={styles.quickDbRow}>
-                      <Text style={styles.quickDbLabel}>Seeded MongoDB Users:</Text>
-                      <View style={styles.subTabs}>
-                        <TouchableOpacity
-                          onPress={() => setEmail('guest.demo@roamverly.example')}
-                          style={styles.quickDbPill}
-                        >
-                          <Text style={styles.quickDbText}>DB Guest</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          onPress={() => setEmail('host.demo@roamverly.example')}
-                          style={styles.quickDbPill}
-                        >
-                          <Text style={styles.quickDbText}>DB Owner</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  ) : null}
                   <Button
                     title="Send 6-Digit Email OTP"
                     variant="gold"
                     loading={loading}
                     onPress={handleSendOtp}
                   />
-                  {appMode === 'live' && error ? (
-                    <Button
-                      title="Switch to Demo Mode & Continue"
-                      variant="outline"
-                      size="sm"
-                      onPress={() => {
-                        setAppMode('demo');
-                        setError(undefined);
-                        setStep('otp');
-                        setSecondsLeft(45);
-                        setOtp('123456');
-                      }}
-                      style={{ marginTop: Spacing.md }}
-                    />
-                  ) : null}
                 </>
               ) : (
                 <>
                   <Text style={styles.title}>Verify your email</Text>
                   <Text style={styles.sub}>
-                    Code sent to <Text style={styles.bold}>{email}</Text>.{' '}
-                    {appMode === 'demo' ? (
-                      <>
-                        Demo OTP: <Text style={styles.bold}>123456</Text>
-                      </>
-                    ) : null}
+                    Enter the 6-digit code sent to <Text style={styles.bold}>{email}</Text>.
                   </Text>
                   <InputField
                     label="6-Digit OTP"
@@ -527,7 +459,7 @@ export default function AuthLoginAndSignupScreen() {
                     onChangeText={setOtp}
                     keyboardType="number-pad"
                     maxLength={6}
-                    placeholder="123456"
+                    placeholder="Enter 6-digit code"
                     error={error}
                   />
 
@@ -536,19 +468,23 @@ export default function AuthLoginAndSignupScreen() {
                       {secondsLeft > 0 ? `Resend in ${secondsLeft}s` : 'Code ready to resend'}
                     </Text>
                     <TouchableOpacity
-                      disabled={secondsLeft > 0 && !simulateExpired}
-                      onPress={() => {
-                        setSimulateExpired(false);
+                      disabled={secondsLeft > 0}
+                      onPress={async () => {
                         setSecondsLeft(45);
                         setError(undefined);
-                        setOtp('123456');
-                        setResendNotice('Fresh 6-digit OTP issued (Demo code: 123456).');
+                        try {
+                          const res = await requestOtpLive(email.trim());
+                          if (res.devOtpHint) setOtp(res.devOtpHint);
+                          setResendNotice('A fresh 6-digit verification code has been sent to your email.');
+                        } catch {
+                          setError('Unable to resend verification code right now.');
+                        }
                       }}
                     >
                       <Text
                         style={[
                           styles.resendText,
-                          secondsLeft > 0 && !simulateExpired && { opacity: 0.45 },
+                          secondsLeft > 0 && { opacity: 0.45 },
                         ]}
                       >
                         Resend OTP
@@ -562,20 +498,6 @@ export default function AuthLoginAndSignupScreen() {
                     loading={loading}
                     onPress={handleVerifyOtp}
                   />
-
-                  <TouchableOpacity
-                    onPress={() => {
-                      setSimulateExpired((v) => !v);
-                      setError(undefined);
-                    }}
-                    style={styles.demoToggle}
-                  >
-                    <Text style={styles.demoToggleText}>
-                      {simulateExpired
-                        ? '✓ Simulating Expired OTP (tap to reset)'
-                        : 'Demo Test: Simulate Expired OTP'}
-                    </Text>
-                  </TouchableOpacity>
                 </>
               )}
             </Card>
@@ -707,11 +629,12 @@ export default function AuthLoginAndSignupScreen() {
               </View>
             </View>
             <InputField
-              label="Email Verification OTP (Demo: 123456)"
+              label="Email Verification OTP (optional if requesting on register)"
               value={signupOtp}
               onChangeText={setSignupOtp}
               keyboardType="number-pad"
               maxLength={6}
+              placeholder="6-digit code"
             />
           </Card>
 

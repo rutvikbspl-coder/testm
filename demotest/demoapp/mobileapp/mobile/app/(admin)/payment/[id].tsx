@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -9,7 +9,9 @@ import {
   Divider,
   ScreenWrapper,
 } from '../../../src/components/UI';
+import { roamverlyApi } from '../../../src/services/api';
 import { useAppState } from '../../../src/store/AppStateContext';
+import { PaymentTransaction } from '../../../src/types/models';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../../src/theme/tokens';
 import {
   formatDateTime,
@@ -21,9 +23,82 @@ import {
 
 export default function AdminPaymentDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { payments, bookings } = useAppState();
-  const tx = payments.find((p) => p.id === id);
-  const linkedBooking = tx ? bookings.find((b) => b.id === tx.bookingId) : undefined;
+  const { appMode, payments, bookings } = useAppState();
+  const [liveDetail, setLiveDetail] = useState<{
+    payment: Record<string, any>;
+    refunds: Array<Record<string, any>>;
+  } | null>(null);
+
+  useEffect(() => {
+    if (appMode !== 'live' || !id || !/^[a-f\d]{24}$/i.test(id)) return;
+    let active = true;
+    void roamverlyApi
+      .getAdminPaymentDetails(id)
+      .then(({ data }) => {
+        if (active && data?.payment) {
+          setLiveDetail({
+            payment: data.payment,
+            refunds: Array.isArray(data.refunds) ? data.refunds : [],
+          });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [appMode, id]);
+
+  const rawPay = liveDetail?.payment;
+  const rawBkg =
+    rawPay?.bookingId && typeof rawPay.bookingId === 'object' ? rawPay.bookingId : undefined;
+  const fallbackTx: PaymentTransaction | undefined = rawPay
+    ? {
+        id: String(rawPay._id),
+        bookingId: String(rawBkg?._id || rawPay.bookingId),
+        bookingReference: rawPay.bookingReference,
+        guestId: String(rawPay.guestUserId?._id || rawPay.guestUserId),
+        guestName: rawPay.guestUserId?.name || 'Guest',
+        hostId: String(
+          rawBkg?.hostProfileId || rawPay.hostUserId?._id || rawPay.hostUserId
+        ),
+        hostName: rawPay.hostUserId?.name || 'Host',
+        method: rawPay.method || 'UPI',
+        status: rawPay.status,
+        grossAmountPaise: rawPay.grossAmountPaise,
+        commissionPaise: rawPay.commissionPaise,
+        gatewayFeePaise: rawPay.gatewayFeePaise || 0,
+        hostPayablePaise: rawPay.hostPayablePaise,
+        refundAmountPaise: rawPay.refundAmountPaise || 0,
+        refundStatus: rawPay.refundStatus || 'none',
+        settlementStatus: rawPay.settlementStatus || 'held',
+        releaseEligibilityLabel:
+          rawPay.settlementStatus === 'settled' ? 'Settled' : 'Held • Checkout + 8h',
+        providerOrderId: rawPay.providerOrderId,
+        providerPaymentId: rawPay.providerPaymentId || '',
+        providerTransferId: rawPay.providerTransferId,
+        providerRefundId: rawPay.providerRefundId,
+        createdAt: rawPay.createdAt,
+        isDemo: Boolean(rawPay.isDemo),
+      }
+    : undefined;
+
+  const tx = payments.find((p) => p.id === id) || fallbackTx;
+  const stateBooking = tx ? bookings.find((b) => b.id === tx.bookingId) : undefined;
+  const linkedBooking = stateBooking || (rawBkg
+    ? {
+        id: String(rawBkg._id),
+        apartmentTitle: rawBkg.apartmentId?.title || 'Apartment Stay',
+        checkInDate: rawBkg.checkInDate,
+        checkOutDate: rawBkg.checkOutDate,
+        unitCode: rawBkg.unitCode,
+        status: rawBkg.status || 'confirmed',
+        checkInVerifiedAt: rawBkg.checkInVerifiedAt,
+        checkOutVerifiedAt: rawBkg.checkOutVerifiedAt,
+        settlementEligibleAt: rawBkg.settlementEligibleAt,
+        settledAt: rawBkg.settledAt,
+        holdReason: undefined as string | undefined,
+      }
+    : undefined);
 
   if (!tx) {
     return (
@@ -39,7 +114,7 @@ export default function AdminPaymentDetailScreen() {
 
   return (
     <ScreenWrapper padded={false}>
-      <DemoBanner roleLabel="ADMIN • READ-ONLY DETAIL" note="No mutation endpoints in Option 1" />
+      <DemoBanner roleLabel="ADMIN • ESCROW AUDIT" note="Read-only transaction verification" />
       <AppHeader
         title={tx.bookingReference}
         subtitle={`Transaction ${tx.id} (Read-Only)`}
@@ -159,10 +234,19 @@ export default function AdminPaymentDetailScreen() {
           {tx.providerRefundId ? (
             <Row label="Provider Refund ID" value={tx.providerRefundId} />
           ) : null}
+          {liveDetail?.refunds && liveDetail.refunds.length > 0 ? (
+            liveDetail.refunds.map((rf, idx) => (
+              <Row
+                key={String(rf._id || idx)}
+                label={`Refund Record #${idx + 1} (${String(rf.status || 'processed')})`}
+                value={`${formatInrFromPaise(Number(rf.amountPaise || 0))} • ${String(rf.policyReason || rf.providerRefundId || '')}`}
+              />
+            ))
+          ) : null}
           <Divider />
           <Text style={styles.readOnlyNote}>
-            Read-only view enforced: Payout release, retry, refund approval, and commission edits are
-            disabled in Option 1 MVP.
+            Read-only finance audit: Payout release, retry, refund approval, and commission edits are
+            disabled for Admin Viewer accounts.
           </Text>
         </Card>
       </View>

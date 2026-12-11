@@ -1,18 +1,23 @@
 import { Router } from 'express';
+import mongoose from 'mongoose';
 import { z } from 'zod';
+import { env } from '../config/env';
 import { AppError, requireAuth, requireRole, signAccessToken } from '../middleware/auth';
 import { ApartmentModel, AvailabilityDayModel } from '../models/Apartment';
 import { BookingModel } from '../models/Booking';
-import { CommissionLedgerModel, SettlementJobModel } from '../models/Finance';
+import { CommissionLedgerModel, PaymentAttemptModel, SettlementJobModel } from '../models/Finance';
 import { HostProfileModel } from '../models/HostProfile';
-import { ReviewModel } from '../models/Social';
+import { NotificationModel, ReviewModel } from '../models/Social';
 import { UserModel } from '../models/User';
 import {
+  attachAvailabilityToApartments,
   enumerateStayNights,
   hostDecisionOnBooking,
+  issueHostBookingRefund,
   verifyCheckInTimestamp,
   verifyCheckOutTimestamp,
 } from '../services/bookingService';
+import { runSettlementRecoveryPass } from '../services/settlementWorker';
 
 export const hostRouter = Router();
 
@@ -84,6 +89,44 @@ hostRouter.post('/onboarding', requireAuth, async (req, res) => {
 // All routes below require active Host role and strictly scope to req.auth.userId
 hostRouter.use(requireAuth, requireRole('host'));
 
+// Update host profile & quick reply templates
+hostRouter.patch('/profile', async (req, res) => {
+  const schema = z.object({
+    businessName: z.string().min(2).optional(),
+    bio: z.string().optional(),
+    address: z.string().min(2).optional(),
+    payoutBankLabel: z.string().min(2).optional(),
+    contactPhone: z.string().optional(),
+    panNumber: z.string().optional(),
+    aadhaarLast4: z.string().optional(),
+    propertyDocName: z.string().optional(),
+    propertyDocUrl: z.string().optional(),
+    gstin: z.string().optional(),
+    ifscCode: z.string().optional(),
+    accountNumberMasked: z.string().optional(),
+    quickTemplates: z
+      .array(
+        z.object({
+          id: z.string(),
+          title: z.string().min(1),
+          category: z.enum(['arrival', 'checkout', 'general', 'custom', 'stay']).default('general'),
+          body: z.string().min(1),
+        })
+      )
+      .optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid host profile update');
+
+  const updated = await HostProfileModel.findOneAndUpdate(
+    { userId: req.auth!.userId },
+    { $set: parsed.data },
+    { new: true }
+  ).lean();
+  if (!updated) throw new AppError(404, 'HOST_PROFILE_NOT_FOUND', 'Host profile not found');
+  res.json({ hostProfile: updated });
+});
+
 // H02 Dashboard
 hostRouter.get('/dashboard', async (req, res) => {
   const hostUserId = req.auth!.userId;
@@ -116,9 +159,12 @@ hostRouter.get('/dashboard', async (req, res) => {
 
 // H03 Listings CRUD & Publication Eligibility Check
 hostRouter.get('/apartments', async (req, res) => {
-  const items = await ApartmentModel.find({ hostUserId: req.auth!.userId })
+  const rawItems = await ApartmentModel.find({ hostUserId: req.auth!.userId })
+    .populate('hostUserId', 'name phone')
+    .populate('hostProfileId', 'businessName rating reviewCount')
     .sort({ createdAt: -1 })
     .lean();
+  const items = await attachAvailabilityToApartments(rawItems);
   res.json({ items });
 });
 
@@ -153,11 +199,14 @@ hostRouter.post('/apartments', async (req, res) => {
     cancellationPolicy: z.enum(['Flexible', 'Moderate', 'Strict']).default('Flexible'),
     checkInTime: z.string().default('14:00'),
     checkOutTime: z.string().default('11:00'),
+    autoCheckInOut: z.boolean().default(true),
     description: z.string().optional(),
+    offerBadge: z.string().optional(),
     amenities: z.array(z.string()).default([]),
     houseRules: z.array(z.string()).default([]),
     checkInGuide: z
       .object({
+        accessMethod: z.string().optional(),
         accessCode: z.string(),
         wifiName: z.string(),
         wifiPassword: z.string(),
@@ -165,6 +214,7 @@ hostRouter.post('/apartments', async (req, res) => {
       })
       .optional(),
     galleryImages: z.array(z.string()).default([]),
+    status: z.enum(['draft', 'published', 'paused']).optional(),
     unitCodes: z.array(z.string()).min(1).default(['Unit 101']),
   });
   const parsed = schema.safeParse(req.body);
@@ -173,12 +223,26 @@ hostRouter.post('/apartments', async (req, res) => {
   const hostProfile = await HostProfileModel.findOne({ userId: req.auth!.userId });
   if (!hostProfile) throw new AppError(403, 'HOST_PROFILE_REQUIRED', 'Complete host onboarding first');
 
+  const requestedStatus = parsed.data.status || 'draft';
+  if (
+    requestedStatus === 'published' &&
+    (hostProfile.verificationStatus !== 'verified' ||
+      !hostProfile.payoutReady ||
+      parsed.data.galleryImages.length === 0)
+  ) {
+    throw new AppError(
+      400,
+      'ELIGIBILITY_FAILED',
+      'Verified host payout account and at least 1 photo required to publish'
+    );
+  }
+
   const apartment = await ApartmentModel.create({
     ...parsed.data,
     weekendRatePaise: parsed.data.weekendRatePaise ?? parsed.data.nightlyRatePaise,
     hostProfileId: hostProfile._id,
     hostUserId: req.auth!.userId,
-    status: 'draft',
+    status: requestedStatus,
     units: parsed.data.unitCodes.map((code) => ({
       unitCode: code,
       floor: '1st Floor',
@@ -190,15 +254,80 @@ hostRouter.post('/apartments', async (req, res) => {
 });
 
 hostRouter.patch('/apartments/:id', async (req, res) => {
+  const schema = z.object({
+    title: z.string().min(3).optional(),
+    subtitle: z.string().optional(),
+    category: z.string().optional(),
+    city: z.string().optional(),
+    neighborhood: z.string().optional(),
+    address: z.string().optional(),
+    location: z.object({ lat: z.number(), lng: z.number() }).optional(),
+    buildingName: z.string().optional(),
+    unitCategoryLabel: z.string().optional(),
+    nightlyRatePaise: z.number().int().min(10000).optional(),
+    weekendRatePaise: z.number().int().min(10000).optional(),
+    cleaningFeePaise: z.number().int().min(0).optional(),
+    securityDepositPaise: z.number().int().min(0).optional(),
+    longStayDiscountPct: z.number().int().min(0).max(50).optional(),
+    minNights: z.number().int().min(1).optional(),
+    maxNights: z.number().int().min(1).optional(),
+    maxGuests: z.number().int().min(1).optional(),
+    bedrooms: z.number().int().min(1).optional(),
+    bathrooms: z.number().int().min(1).optional(),
+    rooms: z.number().int().min(1).optional(),
+    instantBook: z.boolean().optional(),
+    cancellationPolicy: z.enum(['Flexible', 'Moderate', 'Strict']).optional(),
+    checkInTime: z.string().optional(),
+    checkOutTime: z.string().optional(),
+    autoCheckInOut: z.boolean().optional(),
+    description: z.string().optional(),
+    offerBadge: z.string().optional(),
+    amenities: z.array(z.string()).optional(),
+    houseRules: z.array(z.string()).optional(),
+    checkInGuide: z
+      .object({
+        accessMethod: z.string().optional(),
+        accessCode: z.string(),
+        wifiName: z.string(),
+        wifiPassword: z.string(),
+        arrivalNotes: z.string(),
+      })
+      .optional(),
+    galleryImages: z.array(z.string()).optional(),
+    status: z.enum(['draft', 'published', 'paused']).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid apartment update payload');
+
   const apartment = await ApartmentModel.findById(req.params.id);
   if (!apartment) throw new AppError(404, 'NOT_FOUND', 'Apartment not found');
   if (String(apartment.hostUserId) !== req.auth!.userId) {
     throw new AppError(403, 'FORBIDDEN', 'Cannot edit another host apartment');
   }
 
-  Object.assign(apartment, req.body);
+  Object.assign(apartment, parsed.data);
   await apartment.save();
   res.json({ apartment });
+});
+
+hostRouter.delete('/apartments/:id', async (req, res) => {
+  const apartment = await ApartmentModel.findById(req.params.id);
+  if (!apartment) throw new AppError(404, 'NOT_FOUND', 'Apartment not found');
+  if (String(apartment.hostUserId) !== req.auth!.userId) {
+    throw new AppError(403, 'FORBIDDEN', 'Cannot delete another host apartment');
+  }
+
+  const activeBookings = await BookingModel.countDocuments({
+    apartmentId: apartment._id,
+    status: { $in: ['awaiting_host_approval', 'awaiting_payment', 'confirmed', 'checked_in'] },
+  });
+  if (activeBookings > 0) {
+    throw new AppError(409, 'ACTIVE_BOOKINGS', 'Cannot delete listing with active bookings; pause it instead.');
+  }
+
+  await AvailabilityDayModel.deleteMany({ apartmentId: apartment._id });
+  await apartment.deleteOne();
+  res.json({ ok: true });
 });
 
 hostRouter.patch('/apartments/:id/status', async (req, res) => {
@@ -236,12 +365,86 @@ hostRouter.patch('/apartments/:id/status', async (req, res) => {
   res.json({ apartment });
 });
 
+// Units CRUD
+hostRouter.post('/apartments/:id/units', async (req, res) => {
+  const schema = z.object({
+    unitCode: z.string().min(2),
+    floor: z.string().default('1st Floor'),
+    unitLabel: z.string().optional(),
+    nightlyRatePaise: z.number().int().min(10000).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Valid unit code required');
+
+  const apartment = await ApartmentModel.findById(req.params.id);
+  if (!apartment) throw new AppError(404, 'NOT_FOUND', 'Apartment not found');
+  if (String(apartment.hostUserId) !== req.auth!.userId) {
+    throw new AppError(403, 'FORBIDDEN', 'Cannot modify another host apartment');
+  }
+
+  apartment.units.push({
+    unitCode: parsed.data.unitCode.trim(),
+    floor: parsed.data.floor.trim() || '1st Floor',
+    unitLabel: parsed.data.unitLabel?.trim(),
+    nightlyRatePaise: parsed.data.nightlyRatePaise,
+    status: 'active',
+  } as never);
+  await apartment.save();
+  res.status(201).json({ apartment });
+});
+
+hostRouter.patch('/apartments/:id/units/:unitId', async (req, res) => {
+  const schema = z.object({
+    unitCode: z.string().min(1).optional(),
+    floor: z.string().optional(),
+    unitLabel: z.string().optional(),
+    status: z.enum(['active', 'maintenance']).optional(),
+    nightlyRatePaise: z.number().int().min(10000).nullable().optional(),
+    photos: z.array(z.string()).optional(),
+    checkInGuide: z
+      .object({
+        accessMethod: z.string().optional(),
+        accessCode: z.string().optional(),
+        wifiName: z.string().optional(),
+        wifiPassword: z.string().optional(),
+        arrivalNotes: z.string().optional(),
+      })
+      .optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid unit update');
+
+  const apartment = await ApartmentModel.findById(req.params.id);
+  if (!apartment) throw new AppError(404, 'NOT_FOUND', 'Apartment not found');
+  if (String(apartment.hostUserId) !== req.auth!.userId) {
+    throw new AppError(403, 'FORBIDDEN', 'Cannot modify another host apartment');
+  }
+
+  const unit = apartment.units.find((u) => String(u._id) === req.params.unitId);
+  if (!unit) throw new AppError(404, 'UNIT_NOT_FOUND', 'Unit not found');
+
+  if (parsed.data.unitCode !== undefined) unit.unitCode = parsed.data.unitCode.trim();
+  if (parsed.data.floor !== undefined) unit.floor = parsed.data.floor.trim();
+  if (parsed.data.unitLabel !== undefined) unit.unitLabel = parsed.data.unitLabel;
+  if (parsed.data.status !== undefined) unit.status = parsed.data.status;
+  if (parsed.data.nightlyRatePaise !== undefined) {
+    unit.nightlyRatePaise = parsed.data.nightlyRatePaise === null ? undefined : parsed.data.nightlyRatePaise;
+  }
+  if (parsed.data.photos !== undefined) unit.photos = parsed.data.photos;
+  if (parsed.data.checkInGuide !== undefined) {
+    unit.checkInGuide = { ...(unit.checkInGuide || {}), ...parsed.data.checkInGuide };
+  }
+  await apartment.save();
+  res.json({ apartment });
+});
+
 // H05 Calendar & Pricing
 hostRouter.put('/apartments/:id/calendar', async (req, res) => {
   const schema = z.object({
-    unitId: z.string(),
+    unitId: z.string().optional(),
     date: z.string(),
-    action: z.enum(['block', 'unblock']),
+    action: z.enum(['block', 'unblock', 'price']),
+    customNightlyPaise: z.number().int().min(10000).optional(),
     note: z.string().optional(),
   });
   const parsed = schema.safeParse(req.body);
@@ -253,21 +456,58 @@ hostRouter.put('/apartments/:id/calendar', async (req, res) => {
     throw new AppError(403, 'FORBIDDEN', 'Cannot modify another host calendar');
   }
 
-  if (parsed.data.action === 'unblock') {
-    await AvailabilityDayModel.deleteOne({
-      apartmentId: apartment._id,
-      unitId: parsed.data.unitId,
-      date: parsed.data.date,
-      state: 'blocked',
-    });
-  } else {
-    await AvailabilityDayModel.create({
-      apartmentId: apartment._id,
-      unitId: parsed.data.unitId,
-      date: parsed.data.date,
-      state: 'blocked',
-      note: parsed.data.note || 'Host maintenance block',
-    });
+  const targetUnits = parsed.data.unitId
+    ? apartment.units.filter((u) => String(u._id) === parsed.data.unitId)
+    : apartment.units.filter((u) => u.status === 'active');
+
+  if (targetUnits.length === 0) {
+    throw new AppError(404, 'UNIT_NOT_FOUND', 'No matching unit found');
+  }
+
+  for (const unit of targetUnits) {
+    if (parsed.data.action === 'unblock') {
+      await AvailabilityDayModel.deleteOne({
+        apartmentId: apartment._id,
+        unitId: unit._id,
+        date: parsed.data.date,
+        state: 'blocked',
+      });
+    } else if (parsed.data.action === 'block') {
+      await AvailabilityDayModel.updateOne(
+        { unitId: unit._id, date: parsed.data.date },
+        {
+          $set: {
+            apartmentId: apartment._id,
+            state: 'blocked',
+            ...(parsed.data.customNightlyPaise ? { customNightlyPaise: parsed.data.customNightlyPaise } : {}),
+            note: parsed.data.note || 'Host maintenance block',
+          },
+        },
+        { upsert: true }
+      );
+    } else if (parsed.data.action === 'price') {
+      if (parsed.data.customNightlyPaise) {
+        await AvailabilityDayModel.updateOne(
+          { unitId: unit._id, date: parsed.data.date },
+          {
+            $set: {
+              apartmentId: apartment._id,
+              customNightlyPaise: parsed.data.customNightlyPaise,
+              note: parsed.data.note || 'Custom nightly rate',
+            },
+            $setOnInsert: { state: 'price_override' },
+          },
+          { upsert: true }
+        );
+      } else {
+        await AvailabilityDayModel.deleteOne({
+          apartmentId: apartment._id,
+          unitId: unit._id,
+          date: parsed.data.date,
+          state: { $in: ['blocked', 'price_override'] },
+        });
+      }
+    }
   }
 
   res.json({ ok: true });
@@ -279,6 +519,13 @@ hostRouter.patch('/apartments/:id/pricing', async (req, res) => {
     weekendRatePaise: z.number().int().min(10000),
     cleaningFeePaise: z.number().int().min(0),
     minNights: z.number().int().min(1).max(30),
+    securityDepositPaise: z.number().int().min(0).optional(),
+    longStayDiscountPct: z.number().int().min(0).max(50).optional(),
+    maxNights: z.number().int().min(1).optional(),
+    instantBook: z.boolean().optional(),
+    checkInTime: z.string().optional(),
+    checkOutTime: z.string().optional(),
+    autoCheckInOut: z.boolean().optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid pricing update');
@@ -289,10 +536,7 @@ hostRouter.patch('/apartments/:id/pricing', async (req, res) => {
     throw new AppError(403, 'FORBIDDEN', 'Cannot edit another host apartment pricing');
   }
 
-  apartment.nightlyRatePaise = parsed.data.nightlyRatePaise;
-  apartment.weekendRatePaise = parsed.data.weekendRatePaise;
-  apartment.cleaningFeePaise = parsed.data.cleaningFeePaise;
-  apartment.minNights = parsed.data.minNights;
+  Object.assign(apartment, parsed.data);
   await apartment.save();
 
   res.json({ apartment });
@@ -307,6 +551,8 @@ hostRouter.get('/bookings', async (req, res) => {
 
   const [items, total] = await Promise.all([
     BookingModel.find(filter)
+      .populate('apartmentId', 'title city neighborhood galleryImages checkInTime checkOutTime checkInGuide')
+      .populate('guestUserId', 'name email phone city kycVerification')
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -314,6 +560,129 @@ hostRouter.get('/bookings', async (req, res) => {
     BookingModel.countDocuments(filter),
   ]);
   res.json({ items, page, limit, total });
+});
+
+hostRouter.patch('/bookings/:id', async (req, res) => {
+  const schema = z.object({
+    guestName: z.string().min(1).optional(),
+    guestPhone: z.string().optional(),
+    guestEmail: z.string().optional(),
+    checkInDate: z.string().optional(),
+    checkOutDate: z.string().optional(),
+    adults: z.number().int().min(1).optional(),
+    children: z.number().int().min(0).optional(),
+    specialRequests: z.string().optional(),
+    hostNotes: z.string().optional(),
+    grossAmountPaise: z.number().int().min(0).optional(),
+    autoCheckInOut: z.boolean().optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid booking update');
+
+  const booking = await BookingModel.findById(req.params.id);
+  if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+  if (String(booking.hostUserId) !== req.auth!.userId) {
+    throw new AppError(403, 'FORBIDDEN', 'Host may only edit own bookings');
+  }
+
+  if (parsed.data.guestName !== undefined) booking.guestSnapshot.name = parsed.data.guestName;
+  if (parsed.data.guestPhone !== undefined) booking.guestSnapshot.phone = parsed.data.guestPhone;
+  if (parsed.data.guestEmail !== undefined) booking.guestSnapshot.email = parsed.data.guestEmail;
+  const datesChanged =
+    (parsed.data.checkInDate !== undefined && parsed.data.checkInDate !== booking.checkInDate) ||
+    (parsed.data.checkOutDate !== undefined && parsed.data.checkOutDate !== booking.checkOutDate);
+  if (parsed.data.checkInDate !== undefined) booking.checkInDate = parsed.data.checkInDate;
+  if (parsed.data.checkOutDate !== undefined) booking.checkOutDate = parsed.data.checkOutDate;
+  if (datesChanged) {
+    const nightsList = enumerateStayNights(booking.checkInDate, booking.checkOutDate);
+    if (['awaiting_host_approval', 'awaiting_payment', 'confirmed', 'checked_in'].includes(booking.status)) {
+      const conflicts = await AvailabilityDayModel.countDocuments({
+        unitId: booking.unitId,
+        date: { $in: nightsList },
+        bookingId: { $ne: booking._id },
+        $or: [{ state: { $in: ['booked', 'blocked'] } }, { state: 'held', holdExpiresAt: { $gt: new Date() } }],
+      });
+      if (conflicts > 0) {
+        throw new AppError(409, 'DATES_UNAVAILABLE', 'Unit already booked/blocked on selected dates');
+      }
+      await AvailabilityDayModel.deleteMany({ bookingId: booking._id });
+      await AvailabilityDayModel.deleteMany({
+        unitId: booking.unitId,
+        date: { $in: nightsList },
+        state: 'price_override',
+      });
+      const dayState = booking.paymentStatus === 'captured' ? 'booked' : 'held';
+      await AvailabilityDayModel.insertMany(
+        nightsList.map((date) => ({
+          apartmentId: booking.apartmentId,
+          unitId: booking.unitId,
+          date,
+          state: dayState,
+          bookingId: booking._id,
+          holdExpiresAt: dayState === 'held' ? booking.holdExpiresAt : undefined,
+        }))
+      );
+    }
+    booking.nights = nightsList.length;
+  }
+  if (parsed.data.adults !== undefined) booking.adults = parsed.data.adults;
+  if (parsed.data.children !== undefined) booking.children = parsed.data.children;
+  if (parsed.data.specialRequests !== undefined) booking.specialRequests = parsed.data.specialRequests;
+  if (parsed.data.hostNotes !== undefined) booking.hostNotes = parsed.data.hostNotes;
+  if (parsed.data.autoCheckInOut !== undefined) booking.autoCheckInOut = parsed.data.autoCheckInOut;
+  if (parsed.data.grossAmountPaise !== undefined) {
+    booking.grossAmountPaise = parsed.data.grossAmountPaise;
+    booking.hostPayablePaise = Math.max(0, parsed.data.grossAmountPaise - booking.commissionPaise);
+    await PaymentAttemptModel.updateMany(
+      { bookingId: booking._id, status: 'captured' },
+      {
+        $set: {
+          grossAmountPaise: booking.grossAmountPaise,
+          hostPayablePaise: booking.hostPayablePaise,
+        },
+      }
+    );
+  }
+  await booking.save();
+  res.json({ booking });
+});
+
+hostRouter.patch('/bookings/:id/room-key', async (req, res) => {
+  const schema = z.object({
+    roomAccessCode: z.string().optional(),
+    keyShareStatus: z.enum(['locked', 'unlocked']).optional(),
+    regenerate: z.boolean().optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid room key update');
+
+  const booking = await BookingModel.findById(req.params.id);
+  if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+  if (String(booking.hostUserId) !== req.auth!.userId) {
+    throw new AppError(403, 'FORBIDDEN', 'Host may only manage own bookings');
+  }
+
+  if (parsed.data.regenerate) {
+    booking.roomAccessCode = `${Math.floor(1000 + Math.random() * 8999)}#`;
+  } else if (parsed.data.roomAccessCode !== undefined) {
+    booking.roomAccessCode = parsed.data.roomAccessCode.trim();
+  }
+  if (parsed.data.keyShareStatus !== undefined) {
+    booking.keyShareStatus = parsed.data.keyShareStatus;
+    if (parsed.data.keyShareStatus === 'unlocked') {
+      booking.keySharedAt = new Date();
+      await NotificationModel.create({
+        userId: booking.guestUserId,
+        recipientRole: 'guest',
+        category: 'booking',
+        title: `Room Key Unlocked • ${booking.reference}`,
+        body: `Door Code: ${booking.roomAccessCode || 'Ready in Check-in Guide'}.`,
+        deepLink: `/(guest)/booking/${booking._id}`,
+      });
+    }
+  }
+  await booking.save();
+  res.json({ booking });
 });
 
 hostRouter.post('/bookings/:id/decision', async (req, res) => {
@@ -341,6 +710,28 @@ hostRouter.post('/bookings/:id/assign-unit', async (req, res) => {
   const unit = apartment?.units.find((u) => String(u._id) === unitId);
   if (!unit) throw new AppError(404, 'UNIT_NOT_FOUND', 'Unit not found on this apartment');
 
+  if (String(booking.unitId) !== String(unit._id)) {
+    const nightsList = enumerateStayNights(booking.checkInDate, booking.checkOutDate);
+    const conflicts = await AvailabilityDayModel.countDocuments({
+      unitId: unit._id,
+      date: { $in: nightsList },
+      bookingId: { $ne: booking._id },
+      $or: [{ state: { $in: ['booked', 'blocked'] } }, { state: 'held', holdExpiresAt: { $gt: new Date() } }],
+    });
+    if (conflicts > 0) {
+      throw new AppError(409, 'UNIT_UNAVAILABLE', 'Selected unit already has a booking/block on these dates');
+    }
+    await AvailabilityDayModel.deleteMany({
+      unitId: unit._id,
+      date: { $in: nightsList },
+      state: 'price_override',
+    });
+    await AvailabilityDayModel.updateMany(
+      { bookingId: booking._id },
+      { $set: { unitId: unit._id } }
+    );
+  }
+
   booking.unitId = unit._id;
   booking.unitCode = unit.unitCode;
   await booking.save();
@@ -363,14 +754,137 @@ hostRouter.post('/bookings/:id/check-out', async (req, res) => {
   res.json({ booking });
 });
 
+hostRouter.post('/bookings/:id/no-show', async (req, res) => {
+  const booking = await BookingModel.findById(req.params.id);
+  if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+  if (String(booking.hostUserId) !== req.auth!.userId) {
+    throw new AppError(403, 'FORBIDDEN', 'Host may only manage own bookings');
+  }
+  booking.status = 'no_show';
+  booking.statusHistory.push({
+    status: 'no_show',
+    changedByRole: 'host',
+    changedByUserId: booking.hostUserId,
+    note: 'Marked as no-show by host',
+    at: new Date(),
+  });
+  await booking.save();
+  await AvailabilityDayModel.deleteMany({ bookingId: booking._id });
+  res.json({ booking });
+});
+
+hostRouter.post('/bookings/:id/reach-out', async (req, res) => {
+  const title = String(req.body?.title || '').trim();
+  const message = String(req.body?.message || '').trim();
+  if (!message) throw new AppError(400, 'VALIDATION_ERROR', 'Message text required');
+
+  const booking = await BookingModel.findById(req.params.id);
+  if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+  if (String(booking.hostUserId) !== req.auth!.userId) {
+    throw new AppError(403, 'FORBIDDEN', 'Host may only message own booking guests');
+  }
+
+  const notif = await NotificationModel.create({
+    userId: booking.guestUserId,
+    recipientRole: 'guest',
+    category: 'booking',
+    title: title || `Owner Reminder • ${booking.reference}`,
+    body: message,
+    deepLink: `/(guest)/booking/${booking._id}`,
+  });
+  res.status(201).json({ notification: notif });
+});
+
+hostRouter.post('/bookings/:id/refund', async (req, res) => {
+  const schema = z.object({
+    refundAmountPaise: z.number().int().min(100),
+    cancelBooking: z.boolean().default(false),
+    reason: z.string().trim().min(3).max(400),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Provide valid refund amount (min ₹1) and reason');
+  }
+
+  const booking = await issueHostBookingRefund({
+    bookingId: String(req.params.id),
+    hostUserId: req.auth!.userId,
+    refundAmountPaise: parsed.data.refundAmountPaise,
+    cancelBooking: parsed.data.cancelBooking,
+    reason: parsed.data.reason,
+  });
+
+  res.json({ booking });
+});
+
+hostRouter.post('/bookings/:id/advance-settlement', async (req, res) => {
+  if (env.nodeEnv === 'production') {
+    throw new AppError(403, 'FORBIDDEN', 'Settlement clock advance is disabled in production');
+  }
+  const booking = await BookingModel.findById(req.params.id);
+  if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
+  if (String(booking.hostUserId) !== req.auth!.userId) {
+    throw new AppError(403, 'FORBIDDEN', 'Host may only settle own bookings');
+  }
+  if (
+    !['confirmed', 'checked_in', 'checked_out'].includes(booking.status) ||
+    !['captured', 'partially_refunded'].includes(booking.paymentStatus) ||
+    booking.hostPayablePaise <= 0
+  ) {
+    throw new AppError(409, 'INVALID_STATE', 'Booking must have captured escrow balance and active stay');
+  }
+
+  const pastCheckOut = new Date(Date.now() - (env.settlementDelayHours * 60 * 60 * 1000 + 60000));
+  const pastEligible = new Date(Date.now() - 1000);
+  if (!booking.checkInVerifiedAt) {
+    booking.checkInVerifiedAt = new Date(pastCheckOut.getTime() - 24 * 60 * 60 * 1000);
+    booking.checkInSource = 'host_manual';
+  }
+  if (!booking.checkOutVerifiedAt || booking.status !== 'checked_out') {
+    booking.status = 'checked_out';
+    booking.checkOutVerifiedAt = pastCheckOut;
+    booking.checkOutSource = 'host_manual';
+    booking.settlementEligibleAt = pastEligible;
+    booking.statusHistory.push({
+      status: 'checked_out',
+      changedByRole: 'host',
+      changedByUserId: booking.hostUserId,
+      note: 'Fast-forwarded checkout & 8h escrow window',
+      at: new Date(),
+    });
+    await booking.save();
+  }
+
+  await SettlementJobModel.findOneAndUpdate(
+    { bookingId: booking._id },
+    {
+      $set: { eligibleAt: pastEligible, status: 'scheduled' },
+      $setOnInsert: {
+        hostProfileId: booking.hostProfileId,
+        idempotencyKey: `settle_${booking._id}_${booking.reference}`,
+      },
+    },
+    { upsert: true }
+  );
+
+  await runSettlementRecoveryPass(new Date());
+  const updated = await BookingModel.findById(booking._id).lean();
+  res.json({ booking: updated });
+});
+
 hostRouter.post('/bookings/offline', async (req, res) => {
   const schema = z.object({
     apartmentId: z.string(),
+    unitId: z.string().optional(),
     guestName: z.string().min(2),
     guestPhone: z.string().min(6),
+    guestEmail: z.string().optional(),
     checkInDate: z.string(),
     checkOutDate: z.string(),
+    adults: z.number().int().min(1).default(1),
     grossAmountPaise: z.number().int().min(0),
+    hostNotes: z.string().optional(),
+    method: z.enum(['UPI', 'Card', 'Offline']).default('Offline'),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid walk-in payload');
@@ -381,8 +895,29 @@ hostRouter.post('/bookings/offline', async (req, res) => {
   }
 
   const nightsList = enumerateStayNights(parsed.data.checkInDate, parsed.data.checkOutDate);
-  const unit = apartment.units[0];
+  const unit =
+    (parsed.data.unitId
+      ? apartment.units.find((u) => String(u._id) === parsed.data.unitId)
+      : undefined) || apartment.units[0];
   if (!unit) throw new AppError(409, 'NO_UNITS', 'No unit configured');
+
+  const conflicts = await AvailabilityDayModel.find({
+    unitId: unit._id,
+    date: { $in: nightsList },
+    $or: [{ state: { $in: ['booked', 'blocked'] } }, { holdExpiresAt: { $gt: new Date() } }],
+  }).lean();
+  if (conflicts.length > 0) {
+    throw new AppError(409, 'DATES_UNAVAILABLE', 'Selected unit already has bookings/blocks on these dates');
+  }
+
+  const doorCode =
+    unit.checkInGuide?.accessCode || apartment.checkInGuide?.accessCode || `${Math.floor(1000 + Math.random() * 8999)}#`;
+
+  await AvailabilityDayModel.deleteMany({
+    unitId: unit._id,
+    date: { $in: nightsList },
+    state: 'price_override',
+  });
 
   const booking = await BookingModel.create({
     reference: `RV-OFF-${Math.floor(1000 + Math.random() * 8999)}`,
@@ -394,14 +929,15 @@ hostRouter.post('/bookings/offline', async (req, res) => {
     hostUserId: req.auth!.userId,
     guestSnapshot: {
       name: parsed.data.guestName,
-      email: 'walkin@roamverly.example',
+      email: parsed.data.guestEmail || 'walkin@roamverly.example',
       phone: parsed.data.guestPhone,
     },
     checkInDate: parsed.data.checkInDate,
     checkOutDate: parsed.data.checkOutDate,
     nights: nightsList.length,
-    adults: 1,
+    adults: parsed.data.adults,
     children: 0,
+    hostNotes: parsed.data.hostNotes,
     bookingMode: 'instant',
     isOfflineWalkIn: true,
     status: 'confirmed',
@@ -413,6 +949,9 @@ hostRouter.post('/bookings/offline', async (req, res) => {
     commissionPaise: 0,
     hostPayablePaise: parsed.data.grossAmountPaise,
     cancellationPolicySnapshot: apartment.cancellationPolicy,
+    roomAccessCode: doorCode,
+    keyShareStatus: 'unlocked',
+    keySharedAt: new Date(),
     statusHistory: [
       { status: 'confirmed', changedByRole: 'host', note: 'Offline walk-in', at: new Date() },
     ],
@@ -428,6 +967,27 @@ hostRouter.post('/bookings/offline', async (req, res) => {
     }))
   );
 
+  if (parsed.data.grossAmountPaise > 0) {
+    await PaymentAttemptModel.create({
+      bookingId: booking._id,
+      bookingReference: booking.reference,
+      guestUserId: booking.guestUserId,
+      hostUserId: booking.hostUserId,
+      method: parsed.data.method,
+      providerOrderId: `order_walkin_${booking.reference}`,
+      providerPaymentId: `pay_walkin_${Date.now()}`,
+      status: 'captured',
+      grossAmountPaise: booking.grossAmountPaise,
+      commissionPaise: 0,
+      gatewayFeePaise: 0,
+      hostPayablePaise: booking.grossAmountPaise,
+      refundAmountPaise: 0,
+      refundStatus: 'none',
+      settlementStatus: 'settled',
+      isDemo: false,
+    });
+  }
+
   res.status(201).json({ booking });
 });
 
@@ -442,19 +1002,33 @@ hostRouter.get('/earnings', async (req, res) => {
     .lean();
 
   const bookingIds = bookings.map((b) => b._id);
-  const [jobs, ledger] = await Promise.all([
+  const [jobs, ledger, payments] = await Promise.all([
     SettlementJobModel.find({ bookingId: { $in: bookingIds } }).lean(),
     CommissionLedgerModel.find({ bookingId: { $in: bookingIds } }).sort({ createdAt: -1 }).lean(),
+    PaymentAttemptModel.find({ bookingId: { $in: bookingIds } }).sort({ createdAt: -1 }).lean(),
   ]);
 
   res.json({
     bookings,
     settlementJobs: jobs,
     ledger,
+    payments,
   });
 });
 
-// H10 Reviews reply/report
+// H10 Reviews list & reply/report
+hostRouter.get('/reviews', async (req, res) => {
+  const hostApts = await ApartmentModel.find({ hostUserId: req.auth!.userId })
+    .select('_id')
+    .lean();
+  const aptIds = hostApts.map((a) => a._id);
+  const items =
+    aptIds.length > 0
+      ? await ReviewModel.find({ apartmentId: { $in: aptIds } }).sort({ createdAt: -1 }).lean()
+      : [];
+  res.json({ items });
+});
+
 hostRouter.post('/reviews/:id/reply', async (req, res) => {
   const reply = String(req.body?.reply || '').trim();
   if (!reply) throw new AppError(400, 'VALIDATION_ERROR', 'Reply text required');
@@ -468,11 +1042,13 @@ hostRouter.post('/reviews/:id/reply', async (req, res) => {
   }
 
   review.hostReply = reply;
+  review.hostReplyUpdatedAt = new Date();
   await review.save();
   res.json({ review });
 });
 
 hostRouter.post('/reviews/:id/report', async (req, res) => {
+  const reason = req.body?.reason ? String(req.body.reason).trim() : undefined;
   const review = await ReviewModel.findById(req.params.id);
   if (!review) throw new AppError(404, 'NOT_FOUND', 'Review not found');
 
@@ -482,7 +1058,7 @@ hostRouter.post('/reviews/:id/report', async (req, res) => {
   }
 
   review.reported = true;
+  if (reason) review.reportReason = reason;
   await review.save();
   res.json({ review });
 });
-

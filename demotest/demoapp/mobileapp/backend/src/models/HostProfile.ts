@@ -21,6 +21,12 @@ export interface IHostProfile extends Document {
   reviewCount: number;
   responseRate?: number;
   joinedYear?: number;
+  quickTemplates?: Array<{
+    id: string;
+    title: string;
+    category: 'arrival' | 'checkout' | 'general' | 'custom' | 'stay';
+    body: string;
+  }>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -57,6 +63,18 @@ const HostProfileSchema = new Schema<IHostProfile>(
     reviewCount: { type: Number, default: 0 },
     responseRate: { type: Number, default: 98 },
     joinedYear: { type: Number, default: 2026 },
+    quickTemplates: [
+      {
+        id: { type: String, required: true },
+        title: { type: String, required: true },
+        category: {
+          type: String,
+          enum: ['arrival', 'checkout', 'general', 'custom', 'stay'],
+          default: 'general',
+        },
+        body: { type: String, required: true },
+      },
+    ],
   },
   { timestamps: true }
 );

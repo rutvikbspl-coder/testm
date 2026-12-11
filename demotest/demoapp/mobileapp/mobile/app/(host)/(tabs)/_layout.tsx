@@ -22,12 +22,12 @@ export default function HostTabsLayout() {
       backBehavior="history"
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: BrandColors.deepNavy,
+        tabBarActiveTintColor: BrandColors.warmGold,
         tabBarInactiveTintColor: SemanticColors.textMuted,
         tabBarStyle: {
           backgroundColor: BrandColors.white,
           borderTopColor: SemanticColors.border,
-          height: 54 + bottomPad,
+          height: 56 + bottomPad,
           paddingBottom: bottomPad,
           paddingTop: 6,
         },
@@ -40,9 +40,9 @@ export default function HostTabsLayout() {
       <Tabs.Screen
         name="dashboard"
         options={{
-          title: 'Dashboard',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="speedometer-outline" size={size} color={String(color)} />
+          title: 'Today',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'home' : 'home-outline'} size={size} color={String(color)} />
           ),
         }}
       />
@@ -50,8 +50,8 @@ export default function HostTabsLayout() {
         name="listings"
         options={{
           title: 'Listings',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="business-outline" size={size} color={String(color)} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'business' : 'business-outline'} size={size} color={String(color)} />
           ),
         }}
       />
@@ -59,8 +59,8 @@ export default function HostTabsLayout() {
         name="calendar"
         options={{
           title: 'Calendar',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="calendar-number-outline" size={size} color={String(color)} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'calendar-number' : 'calendar-number-outline'} size={size} color={String(color)} />
           ),
         }}
       />
@@ -69,18 +69,18 @@ export default function HostTabsLayout() {
         options={{
           title: 'Bookings',
           tabBarBadge: pendingRequests > 0 ? pendingRequests : undefined,
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="receipt-outline" size={size} color={String(color)} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'receipt' : 'receipt-outline'} size={size} color={String(color)} />
           ),
         }}
       />
       <Tabs.Screen
         name="more"
         options={{
-          title: 'More',
+          title: 'Menu',
           tabBarBadge: unreadHostChats > 0 ? unreadHostChats : undefined,
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="menu-outline" size={size} color={String(color)} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons name={focused ? 'menu' : 'menu-outline'} size={size} color={String(color)} />
           ),
         }}
       />

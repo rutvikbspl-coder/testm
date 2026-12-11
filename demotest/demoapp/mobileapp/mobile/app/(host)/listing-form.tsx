@@ -391,7 +391,7 @@ export default function HostListingFormScreen() {
           </View>
           <View style={styles.switchRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.switchLabel}>Auto Check-In & Check-Out (Airbnb Style)</Text>
+              <Text style={styles.switchLabel}>Automated Self Check-In &amp; Check-Out</Text>
               <Text style={styles.helper}>
                 Automatically checks guests in/out at listing times and unlocks reviews.
               </Text>

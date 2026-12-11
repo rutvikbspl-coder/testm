@@ -22,6 +22,7 @@ export default function GuestMyReviewsScreen() {
     apartments,
     bookings,
     reviews,
+    confirmAction,
     submitGuestReview,
     editGuestReview,
     deleteGuestReview,
@@ -130,7 +131,7 @@ export default function GuestMyReviewsScreen() {
             <EmptyState
               icon="star-outline"
               title="No published reviews yet"
-              message="Complete a stay and share your Airbnb-style review & category ratings here."
+              message="Complete a stay and share your stay review & category ratings here."
               actionTitle="View My Bookings"
               onAction={() => router.push('/(guest)/bookings')}
             />
@@ -212,8 +213,16 @@ export default function GuestMyReviewsScreen() {
                       size="sm"
                       variant="ghost"
                       onPress={() => {
-                        deleteGuestReview(rev.id);
-                        setNotice('Deleted your review.');
+                        void confirmAction({
+                          title: 'Delete Review',
+                          message: 'Permanently delete your review for this stay?',
+                          confirmText: 'Delete',
+                          tone: 'danger',
+                          onConfirm: async () => {
+                            await deleteGuestReview(rev.id);
+                            setNotice('Deleted your review.');
+                          },
+                        });
                       }}
                     />
                   </View>

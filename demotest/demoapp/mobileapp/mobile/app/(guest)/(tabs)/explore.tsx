@@ -209,15 +209,11 @@ export default function GuestExploreScreen() {
   return (
     <ScreenWrapper padded={false} keyboardAvoid>
       <DemoBanner
-        roleLabel={currentUser ? 'GUEST' : 'LIVE EXPLORE'}
+        roleLabel={currentUser ? 'GUEST' : 'EXPLORE'}
         note={
           currentUser
-            ? `Signed in as ${currentUser.name} (${appMode === 'live' ? 'Live DB' : 'Demo'})`
-            : appMode === 'live'
-            ? liveApiConnected
-              ? 'Live MongoDB Listings • Register or Sign In to book'
-              : 'Browse Stays • Register to book or message'
-            : 'Demo Guest Mode'
+            ? `Signed in as ${currentUser.name}`
+            : 'Verified Stays • Sign in or register to book'
         }
         onSwitchRole={() => {
           if (currentUser) {
@@ -252,7 +248,7 @@ export default function GuestExploreScreen() {
               color={BrandColors.deepNavy}
             />
             <Text style={styles.ownerModeText}>
-              {!currentUser ? 'Sign In / Register' : isAlsoOwner ? 'Switch to Owner' : 'Become an Owner'}
+              {!currentUser ? 'Sign In / Register' : isAlsoOwner ? 'Host Mode' : 'Become a Host'}
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -411,9 +407,9 @@ export default function GuestExploreScreen() {
           {(
             [
               ['all', 'All Stays', 'sparkles-outline'],
-              ['nearest', 'Nearest Properties', 'navigate-outline'],
-              ['travelers_choice', "Traveler's Choice", 'ribbon-outline'],
-              ['pro_owner', 'Pro Owner', 'shield-checkmark-outline'],
+              ['nearest', 'Nearest Stays', 'navigate-outline'],
+              ['travelers_choice', 'Guest Favorites', 'ribbon-outline'],
+              ['pro_owner', 'Superhosts', 'shield-checkmark-outline'],
               ['pro_guest', `Pro Guest (${PRO_GUEST_DISCOUNT_PCT}% Off)`, 'pricetag-outline'],
               ['instant', 'Instant Book', 'flash-outline'],
             ] as [QuickDiscoveryFilter, string, keyof typeof Ionicons.glyphMap][]
@@ -464,9 +460,9 @@ export default function GuestExploreScreen() {
             quickFilter === 'nearest'
               ? `Nearest Stays (${filteredWithDistance.length})`
               : quickFilter === 'travelers_choice'
-              ? `Traveler's Choice (${filteredWithDistance.length})`
+              ? `Guest Favorites (${filteredWithDistance.length})`
               : selectedCategory === 'All'
-              ? `Featured Stays (${filteredWithDistance.length})`
+              ? `Explore Stays (${filteredWithDistance.length})`
               : `${selectedCategory} (${filteredWithDistance.length})`
           }
           actionLabel="Map & Filters"
@@ -570,13 +566,18 @@ const styles = StyleSheet.create({
   content: { padding: Spacing.lg },
   searchCard: {
     backgroundColor: BrandColors.white,
-    borderRadius: Radii.xl,
+    borderRadius: 28,
     borderWidth: 1,
-    borderColor: SemanticColors.borderStrong,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
+    borderColor: SemanticColors.border,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 11,
     gap: 8,
     marginBottom: Spacing.md,
+    shadowColor: BrandColors.deepNavy,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    elevation: 3,
   },
   searchInputRow: {
     flexDirection: 'row',

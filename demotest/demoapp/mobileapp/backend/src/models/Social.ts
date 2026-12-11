@@ -40,8 +40,11 @@ export interface IReview extends Document {
   comment: string;
   photos?: string[];
   hostReply?: string;
+  hostReplyUpdatedAt?: Date;
   reported: boolean;
   reportReason?: string;
+  hiddenByAdmin?: boolean;
+  adminNote?: string;
   createdAt: Date;
 }
 
@@ -61,8 +64,11 @@ const ReviewSchema = new Schema<IReview>(
     comment: { type: String, required: true },
     photos: { type: [String], default: undefined },
     hostReply: { type: String },
+    hostReplyUpdatedAt: { type: Date },
     reported: { type: Boolean, default: false },
     reportReason: { type: String },
+    hiddenByAdmin: { type: Boolean, default: false },
+    adminNote: { type: String },
   },
   { timestamps: true }
 );
@@ -179,5 +185,50 @@ const DeviceTokenSchema = new Schema<IDeviceToken>(
 export const DeviceTokenModel = mongoose.model<IDeviceToken>(
   'DeviceToken',
   DeviceTokenSchema
+);
+
+export type SupportTicketCategory =
+  | 'payment_refund'
+  | 'booking_issue'
+  | 'payout_escrow'
+  | 'property_safety'
+  | 'account_general';
+
+export interface ISupportTicket extends Document {
+  reference: string;
+  userId: mongoose.Types.ObjectId;
+  role: 'guest' | 'host';
+  category: SupportTicketCategory;
+  bookingReference?: string;
+  subject: string;
+  message: string;
+  status: 'open' | 'in_review' | 'resolved';
+  supportReply?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const SupportTicketSchema = new Schema<ISupportTicket>(
+  {
+    reference: { type: String, required: true, unique: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    role: { type: String, enum: ['guest', 'host'], required: true, index: true },
+    category: {
+      type: String,
+      enum: ['payment_refund', 'booking_issue', 'payout_escrow', 'property_safety', 'account_general'],
+      default: 'account_general',
+    },
+    bookingReference: { type: String, trim: true },
+    subject: { type: String, required: true, trim: true },
+    message: { type: String, required: true, trim: true },
+    status: { type: String, enum: ['open', 'in_review', 'resolved'], default: 'open' },
+    supportReply: { type: String },
+  },
+  { timestamps: true }
+);
+
+export const SupportTicketModel = mongoose.model<ISupportTicket>(
+  'SupportTicket',
+  SupportTicketSchema
 );
 

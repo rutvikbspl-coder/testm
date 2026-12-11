@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   DemoBanner,
+  EmptyState,
   InputField,
   ScreenWrapper,
   StatusBanner,
@@ -42,7 +43,7 @@ export default function HostCalendarScreen() {
   const hostId = currentUser?.hostProfile?.id || 'host_01';
   const myListings = apartments.filter((a) => a.hostId === hostId);
   const [selectedAptId, setSelectedAptId] = useState(
-    paramAptId || myListings[0]?.id || apartments[0].id
+    paramAptId || myListings[0]?.id || apartments[0]?.id || ''
   );
   const apt = myListings.find((a) => a.id === selectedAptId) || myListings[0] || apartments[0];
   const [selectedUnitScope, setSelectedUnitScope] = useState<string>(paramUnitId || 'all');
@@ -50,17 +51,19 @@ export default function HostCalendarScreen() {
   useEffect(() => {
     if (paramAptId && myListings.some((a) => a.id === paramAptId)) {
       setSelectedAptId(paramAptId);
+    } else if (!selectedAptId && myListings[0]?.id) {
+      setSelectedAptId(myListings[0].id);
     }
     if (paramUnitId) {
       setSelectedUnitScope(paramUnitId);
     }
-  }, [paramAptId, paramUnitId]);
+  }, [paramAptId, paramUnitId, myListings.length]);
 
   const activeUnitId =
-    selectedUnitScope !== 'all' && apt.units.some((u) => u.id === selectedUnitScope)
+    apt && selectedUnitScope !== 'all' && apt.units.some((u) => u.id === selectedUnitScope)
       ? selectedUnitScope
       : undefined;
-  const activeUnit = activeUnitId ? apt.units.find((u) => u.id === activeUnitId) : undefined;
+  const activeUnit = activeUnitId && apt ? apt.units.find((u) => u.id === activeUnitId) : undefined;
 
   const [monthIdx, setMonthIdx] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -68,21 +71,30 @@ export default function HostCalendarScreen() {
   const [dayPriceInr, setDayPriceInr] = useState('');
   const [dayNote, setDayNote] = useState('');
 
-  const [nightlyInr, setNightlyInr] = useState(String(Math.round(apt.nightlyRatePaise / 100)));
-  const [weekendInr, setWeekendInr] = useState(String(Math.round(apt.weekendRatePaise / 100)));
-  const [cleaningInr, setCleaningInr] = useState(String(Math.round(apt.cleaningFeePaise / 100)));
-  const [depositInr, setDepositInr] = useState(String(Math.round(apt.securityDepositPaise / 100)));
-  const [longStayPct, setLongStayPct] = useState(apt.longStayDiscountPct);
-  const [minNights, setMinNights] = useState(apt.minNights);
-  const [maxNights, setMaxNights] = useState(apt.maxNights);
-  const [instantBook, setInstantBook] = useState(apt.instantBook);
-  const [autoCheckInOut, setAutoCheckInOut] = useState(apt.autoCheckInOut ?? true);
-  const [checkInTime, setCheckInTime] = useState(apt.checkInTime);
-  const [checkOutTime, setCheckOutTime] = useState(apt.checkOutTime);
+  const [nightlyInr, setNightlyInr] = useState(
+    String(Math.round((apt?.nightlyRatePaise || 450000) / 100))
+  );
+  const [weekendInr, setWeekendInr] = useState(
+    String(Math.round((apt?.weekendRatePaise || 500000) / 100))
+  );
+  const [cleaningInr, setCleaningInr] = useState(
+    String(Math.round((apt?.cleaningFeePaise || 40000) / 100))
+  );
+  const [depositInr, setDepositInr] = useState(
+    String(Math.round((apt?.securityDepositPaise || 0) / 100))
+  );
+  const [longStayPct, setLongStayPct] = useState(apt?.longStayDiscountPct ?? 10);
+  const [minNights, setMinNights] = useState(apt?.minNights ?? 1);
+  const [maxNights, setMaxNights] = useState(apt?.maxNights ?? 30);
+  const [instantBook, setInstantBook] = useState(apt?.instantBook ?? true);
+  const [autoCheckInOut, setAutoCheckInOut] = useState(apt?.autoCheckInOut ?? true);
+  const [checkInTime, setCheckInTime] = useState(apt?.checkInTime || '14:00');
+  const [checkOutTime, setCheckOutTime] = useState(apt?.checkOutTime || '11:00');
   const [savedFlag, setSavedFlag] = useState(false);
   const [calNotice, setCalNotice] = useState<string | undefined>();
 
   useEffect(() => {
+    if (!apt) return;
     setNightlyInr(String(Math.round(apt.nightlyRatePaise / 100)));
     setWeekendInr(String(Math.round(apt.weekendRatePaise / 100)));
     setCleaningInr(String(Math.round(apt.cleaningFeePaise / 100)));
@@ -97,18 +109,18 @@ export default function HostCalendarScreen() {
     setSavedFlag(false);
     setSelectedDate(null);
   }, [
-    apt.id,
-    apt.nightlyRatePaise,
-    apt.weekendRatePaise,
-    apt.cleaningFeePaise,
-    apt.securityDepositPaise,
-    apt.longStayDiscountPct,
-    apt.minNights,
-    apt.maxNights,
-    apt.instantBook,
-    apt.autoCheckInOut,
-    apt.checkInTime,
-    apt.checkOutTime,
+    apt?.id,
+    apt?.nightlyRatePaise,
+    apt?.weekendRatePaise,
+    apt?.cleaningFeePaise,
+    apt?.securityDepositPaise,
+    apt?.longStayDiscountPct,
+    apt?.minNights,
+    apt?.maxNights,
+    apt?.instantBook,
+    apt?.autoCheckInOut,
+    apt?.checkInTime,
+    apt?.checkOutTime,
   ]);
 
   const month = MONTHS[monthIdx];
@@ -127,6 +139,7 @@ export default function HostCalendarScreen() {
   };
 
   const handleOpenDay = (date: string) => {
+    if (!apt) return;
     const ov = activeUnitId
       ? activeUnit?.calendarOverrides?.[date]
       : apt.calendarOverrides[date];
@@ -137,7 +150,7 @@ export default function HostCalendarScreen() {
   };
 
   const handleSaveDayOverride = () => {
-    if (!selectedDate) return;
+    if (!selectedDate || !apt) return;
     const parsedPrice = Number(dayPriceInr);
     updateCalendarDay(apt.id, selectedDate, {
       status: dayBlocked ? 'blocked' : 'available',
@@ -155,6 +168,33 @@ export default function HostCalendarScreen() {
     );
     setSelectedDate(null);
   };
+
+  if (!apt) {
+    return (
+      <ScreenWrapper padded={false}>
+        <DemoBanner
+          roleLabel="OWNER CALENDAR & PRICING"
+          onSwitchRole={() => {
+            logout();
+            router.replace('/(auth)/welcome');
+          }}
+        />
+        <AppHeader
+          title="Calendar & Dynamic Pricing"
+          subtitle="Custom per-date rates, blocks, discounts & rules"
+        />
+        <View style={styles.wrap}>
+          <EmptyState
+            icon="calendar-outline"
+            title="No apartments yet"
+            message="Create your first property listing to manage availability and nightly rates."
+            actionTitle="+ Add First Listing"
+            onAction={() => router.push('/(host)/listing-form')}
+          />
+        </View>
+      </ScreenWrapper>
+    );
+  }
 
   return (
     <ScreenWrapper padded={false} keyboardAvoid>

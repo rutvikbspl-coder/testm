@@ -19,20 +19,32 @@ import { formatInrFromPaise } from '../../src/utils/format';
 type HostFilter = 'all' | 'verified' | 'with_escrow';
 
 export default function AdminHostsDirectoryScreen() {
-  const { apartments, bookings, payments, reviews, currentUser, logout } = useAppState();
+  const {
+    appMode,
+    adminHosts,
+    apartments,
+    bookings,
+    payments,
+    reviews,
+    currentUser,
+    confirmAction,
+    logout,
+  } = useAppState();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<HostFilter>('all');
 
   const hosts = useMemo(
     () =>
-      buildAdminHostsList({
-        apartments,
-        bookings,
-        payments,
-        reviews,
-        currentUser,
-      }),
-    [apartments, bookings, payments, reviews, currentUser]
+      appMode === 'live' && adminHosts.length > 0
+        ? adminHosts
+        : buildAdminHostsList({
+            apartments,
+            bookings,
+            payments,
+            reviews,
+            currentUser,
+          }),
+    [appMode, adminHosts, apartments, bookings, payments, reviews, currentUser]
   );
 
   const filtered = useMemo(() => {
@@ -69,8 +81,16 @@ export default function AdminHostsDirectoryScreen() {
         rightAction={
           <TouchableOpacity
             onPress={() => {
-              logout();
-              router.replace('/(auth)/welcome');
+              void confirmAction({
+                title: 'Sign Out',
+                message: 'Sign out of the Bistro & Bed Admin console?',
+                confirmText: 'Sign Out',
+                tone: 'danger',
+                onConfirm: () => {
+                  logout();
+                  router.replace('/(auth)/welcome');
+                },
+              });
             }}
             style={styles.logoutBtn}
           >

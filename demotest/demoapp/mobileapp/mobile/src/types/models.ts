@@ -87,6 +87,7 @@ export interface HostProfile {
   panNumber?: string;
   aadhaarLast4?: string;
   propertyDocName?: string;
+  propertyDocUrl?: string;
   gstin?: string;
   ifscCode?: string;
   accountNumberMasked?: string;
@@ -337,5 +338,25 @@ export interface SavedCollection {
   id: string;
   name: string;
   apartmentIds: string[];
+}
+
+export type SupportTicketCategory =
+  | 'payment_refund'
+  | 'booking_issue'
+  | 'payout_escrow'
+  | 'property_safety'
+  | 'account_general';
+
+export interface SupportTicketItem {
+  id: string;
+  reference: string;
+  role: 'guest' | 'host';
+  category: SupportTicketCategory;
+  bookingReference?: string;
+  subject: string;
+  message: string;
+  status: 'open' | 'in_review' | 'resolved';
+  supportReply?: string;
+  createdAt: string;
 }
 

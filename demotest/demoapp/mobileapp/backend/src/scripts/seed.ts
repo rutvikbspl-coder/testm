@@ -3,7 +3,12 @@ import mongoose from 'mongoose';
 import { env } from '../config/env';
 import { ApartmentModel, AvailabilityDayModel } from '../models/Apartment';
 import { BookingModel } from '../models/Booking';
-import { CommissionLedgerModel, PaymentAttemptModel } from '../models/Finance';
+import {
+  CommissionLedgerModel,
+  PaymentAttemptModel,
+  RefundRecordModel,
+  SettlementJobModel,
+} from '../models/Finance';
 import { HostProfileModel } from '../models/HostProfile';
 import {
   ConversationModel,
@@ -598,9 +603,11 @@ export async function seedDatabase() {
   const cedar = aptMap.get('The Cedar Canopy Loft')!;
   const bandra = aptMap.get('Bandra Pali Boutique Studio')!;
   const assagao = aptMap.get('Assagao Palm Courtyard Suite')!;
+  const jaipur = aptMap.get('Hawa Terrace Skyline Penthouse')!;
+  const kochi = aptMap.get('Fort Kochi Heritage Veranda')!;
   const pune = aptMap.get('Koregaon Park Workation Flat')!;
 
-  // Seed calendar blocks (idempotent)
+  // Seed calendar blocks & custom per-date price overrides (idempotent)
   const blockSpecs = [
     {
       apartmentId: cedar._id,
@@ -615,6 +622,22 @@ export async function seedDatabase() {
       date: '2026-12-09',
       state: 'blocked' as const,
       note: 'Building pest control',
+    },
+    {
+      apartmentId: jaipur._id,
+      unitId: jaipur.units[0]._id,
+      date: '2026-12-26',
+      state: 'price_override' as const,
+      customNightlyPaise: 980000,
+      note: 'Holiday peak pricing',
+    },
+    {
+      apartmentId: kochi._id,
+      unitId: kochi.units[0]._id,
+      date: '2026-12-27',
+      state: 'price_override' as const,
+      customNightlyPaise: 460000,
+      note: 'Biennale weekend special',
     },
   ];
   for (const blk of blockSpecs) {
@@ -871,16 +894,170 @@ export async function seedDatabase() {
       providerOrderId: 'order_seed_RV1029',
       providerPaymentId: 'pay_seed_CRD_8810',
     },
+    {
+      reference: 'RV-2026-1033',
+      apartmentId: kochi._id,
+      unitId: kochi.units[0]._id,
+      unitCode: kochi.units[0].unitCode,
+      guestUserId: guest2._id,
+      hostProfileId: kochi.hostProfileId,
+      hostUserId: kochi.hostUserId,
+      guestSnapshot: { name: guest2.name, email: guest2.email, phone: guest2.phone || '+91 98450 22334' },
+      checkInDate: '2026-12-10',
+      checkOutDate: '2026-12-12',
+      nights: 2,
+      adults: 2,
+      children: 0,
+      bookingMode: 'instant' as const,
+      status: 'checked_in' as const,
+      paymentStatus: 'captured' as const,
+      refundStatus: 'none' as const,
+      settlementStatus: 'held' as const,
+      nightlySubtotalPaise: 760000,
+      cleaningFeePaise: 30000,
+      discountPaise: 0,
+      guestServiceFeePaise: 0,
+      grossAmountPaise: 790000,
+      commissionPaise: 100000,
+      gatewayFeePaise: 15800,
+      hostPayablePaise: 690000,
+      refundAmountPaise: 0,
+      cancellationPolicySnapshot: 'Flexible' as const,
+      checkInVerifiedAt: new Date('2026-12-10T09:00:00Z'),
+      checkInSource: 'host_manual' as const,
+      roomAccessCode: '5621#',
+      keyShareStatus: 'unlocked' as const,
+      keySharedAt: new Date('2026-12-10T06:00:00Z'),
+      reviewed: false,
+      paymentMethod: 'UPI' as const,
+      providerOrderId: 'order_seed_RV1033',
+      providerPaymentId: 'pay_seed_UPI_1033',
+    },
+    {
+      reference: 'RV-2026-1048',
+      apartmentId: jaipur._id,
+      unitId: jaipur.units[0]._id,
+      unitCode: jaipur.units[0].unitCode,
+      guestUserId: guest._id,
+      hostProfileId: jaipur.hostProfileId,
+      hostUserId: jaipur.hostUserId,
+      guestSnapshot: { name: guest.name, email: guest.email, phone: guest.phone || '+91 98450 11223' },
+      checkInDate: '2026-12-22',
+      checkOutDate: '2026-12-24',
+      nights: 2,
+      adults: 4,
+      children: 0,
+      bookingMode: 'instant' as const,
+      status: 'awaiting_payment' as const,
+      paymentStatus: 'failed' as const,
+      refundStatus: 'none' as const,
+      settlementStatus: 'held' as const,
+      holdExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      nightlySubtotalPaise: 1640000,
+      cleaningFeePaise: 100000,
+      discountPaise: 0,
+      guestServiceFeePaise: 0,
+      grossAmountPaise: 1740000,
+      commissionPaise: 100000,
+      gatewayFeePaise: 34800,
+      hostPayablePaise: 1640000,
+      refundAmountPaise: 0,
+      cancellationPolicySnapshot: 'Strict' as const,
+      reviewed: false,
+      paymentMethod: 'Card' as const,
+      providerOrderId: 'order_seed_RV1048_fail',
+      providerPaymentId: 'pay_seed_FAIL_1048',
+      forcedAttemptStatus: 'failed' as const,
+    },
+    {
+      reference: 'RV-2026-1004',
+      apartmentId: pune._id,
+      unitId: pune.units[0]._id,
+      unitCode: pune.units[0].unitCode,
+      guestUserId: guest2._id,
+      hostProfileId: pune.hostProfileId,
+      hostUserId: pune.hostUserId,
+      guestSnapshot: { name: guest2.name, email: guest2.email, phone: guest2.phone || '+91 98450 22334' },
+      checkInDate: '2026-11-20',
+      checkOutDate: '2026-11-22',
+      nights: 2,
+      adults: 1,
+      children: 0,
+      bookingMode: 'request' as const,
+      status: 'declined' as const,
+      paymentStatus: 'created' as const,
+      refundStatus: 'none' as const,
+      settlementStatus: 'held' as const,
+      nightlySubtotalPaise: 680000,
+      cleaningFeePaise: 35000,
+      discountPaise: 0,
+      guestServiceFeePaise: 0,
+      grossAmountPaise: 715000,
+      commissionPaise: 100000,
+      gatewayFeePaise: 0,
+      hostPayablePaise: 0,
+      refundAmountPaise: 0,
+      cancellationPolicySnapshot: 'Flexible' as const,
+      reviewed: false,
+    },
+    {
+      reference: 'RV-OFF-7721',
+      apartmentId: bandra._id,
+      unitId: bandra.units[0]._id,
+      unitCode: bandra.units[0].unitCode,
+      guestUserId: hostUser._id,
+      hostProfileId: bandra.hostProfileId,
+      hostUserId: bandra.hostUserId,
+      guestSnapshot: { name: 'Kabir Malhotra', email: 'kabir.walkin@roamverly.example', phone: '+91 98200 77881' },
+      checkInDate: '2026-12-06',
+      checkOutDate: '2026-12-08',
+      nights: 2,
+      adults: 2,
+      children: 0,
+      hostNotes: 'Direct reception walk-in booking',
+      bookingMode: 'instant' as const,
+      isOfflineWalkIn: true,
+      status: 'confirmed' as const,
+      paymentStatus: 'captured' as const,
+      refundStatus: 'none' as const,
+      settlementStatus: 'settled' as const,
+      nightlySubtotalPaise: 900000,
+      cleaningFeePaise: 0,
+      discountPaise: 0,
+      guestServiceFeePaise: 0,
+      grossAmountPaise: 900000,
+      commissionPaise: 0,
+      gatewayFeePaise: 0,
+      hostPayablePaise: 900000,
+      refundAmountPaise: 0,
+      cancellationPolicySnapshot: 'Moderate' as const,
+      roomAccessCode: '8420#',
+      keyShareStatus: 'unlocked' as const,
+      keySharedAt: new Date('2026-12-06T08:00:00Z'),
+      reviewed: false,
+      paymentMethod: 'Offline' as const,
+      providerOrderId: 'order_walkin_RV7721',
+      providerPaymentId: 'pay_walkin_OFF_7721',
+    },
   ];
 
   const bookingMap = new Map<string, InstanceType<typeof BookingModel>>();
   for (const item of seedBookings) {
-    const { paymentMethod, providerOrderId, providerPaymentId, providerRefundId, ...bookingDoc } = item;
+    const {
+      paymentMethod,
+      providerOrderId,
+      providerPaymentId,
+      providerRefundId,
+      forcedAttemptStatus,
+      ...bookingDoc
+    } = item as typeof item & {
+      forcedAttemptStatus?: 'failed' | 'pending' | 'created' | 'captured' | 'refunded';
+    };
     let booking = await BookingModel.findOne({ reference: item.reference });
     if (!booking) {
       booking = await BookingModel.create(bookingDoc);
       if (paymentMethod && providerOrderId) {
-        await PaymentAttemptModel.create({
+        const attempt = await PaymentAttemptModel.create({
           bookingId: booking._id,
           bookingReference: booking.reference,
           guestUserId: booking.guestUserId,
@@ -889,7 +1066,9 @@ export async function seedDatabase() {
           providerOrderId,
           providerPaymentId,
           providerRefundId,
-          status: booking.paymentStatus === 'refunded' ? 'refunded' : 'captured',
+          status:
+            forcedAttemptStatus ||
+            (booking.paymentStatus === 'refunded' ? 'refunded' : 'captured'),
           grossAmountPaise: booking.grossAmountPaise,
           commissionPaise: booking.commissionPaise,
           gatewayFeePaise: booking.gatewayFeePaise,
@@ -900,16 +1079,75 @@ export async function seedDatabase() {
           isDemo: true,
         });
         if (booking.paymentStatus === 'captured') {
+          await CommissionLedgerModel.create([
+            {
+              bookingId: booking._id,
+              bookingReference: booking.reference,
+              entryType: 'capture',
+              amountPaise: booking.grossAmountPaise,
+              note: 'Seeded Razorpay Demo capture',
+            },
+            ...(booking.commissionPaise > 0
+              ? [
+                  {
+                    bookingId: booking._id,
+                    bookingReference: booking.reference,
+                    entryType: 'commission' as const,
+                    amountPaise: booking.commissionPaise,
+                    note: 'Platform commission allocation',
+                  },
+                ]
+              : []),
+            {
+              bookingId: booking._id,
+              bookingReference: booking.reference,
+              entryType: booking.settlementStatus === 'settled' ? 'settlement' : 'host_payable',
+              amountPaise: booking.hostPayablePaise,
+              note:
+                booking.settlementStatus === 'settled'
+                  ? 'Settled to Owner bank account'
+                  : 'Allocated host payable (held 8h after checkout)',
+            },
+          ]);
+        }
+        if (booking.paymentStatus === 'refunded' && booking.refundAmountPaise > 0) {
+          await RefundRecordModel.create({
+            bookingId: booking._id,
+            paymentAttemptId: attempt._id,
+            amountPaise: booking.refundAmountPaise,
+            status: 'processed',
+            policyReason: `${booking.cancellationPolicySnapshot} cancellation policy`,
+            providerRefundId: providerRefundId || `rfnd_seed_${booking.reference}`,
+          });
           await CommissionLedgerModel.create({
             bookingId: booking._id,
             bookingReference: booking.reference,
-            entryType: 'capture',
-            amountPaise: booking.grossAmountPaise,
-            note: 'Seeded Razorpay Demo capture',
+            entryType: 'refund',
+            amountPaise: -booking.refundAmountPaise,
+            note: 'Full refund under Flexible cancellation policy',
           });
         }
       }
-      if (booking.status === 'confirmed' || booking.status === 'awaiting_host_approval') {
+      if (booking.status === 'checked_out' && booking.settlementStatus === 'held') {
+        await SettlementJobModel.updateOne(
+          { bookingId: booking._id },
+          {
+            $setOnInsert: {
+              bookingId: booking._id,
+              hostProfileId: booking.hostProfileId,
+              idempotencyKey: `settle_${booking._id}_${booking.reference}`,
+              eligibleAt: booking.settlementEligibleAt || new Date(Date.now() + 6 * 60 * 60 * 1000),
+              status: 'scheduled',
+            },
+          },
+          { upsert: true }
+        );
+      }
+      if (
+        ['confirmed', 'awaiting_host_approval', 'awaiting_payment', 'checked_in'].includes(
+          booking.status
+        )
+      ) {
         const start = new Date(`${booking.checkInDate}T00:00:00Z`);
         const end = new Date(`${booking.checkOutDate}T00:00:00Z`);
         const cur = new Date(start);
@@ -922,8 +1160,12 @@ export async function seedDatabase() {
                 apartmentId: booking.apartmentId,
                 unitId: booking.unitId,
                 date: d,
-                state: booking.status === 'confirmed' ? 'booked' : 'held',
+                state:
+                  booking.status === 'confirmed' || booking.status === 'checked_in'
+                    ? 'booked'
+                    : 'held',
                 bookingId: booking._id,
+                holdExpiresAt: booking.holdExpiresAt,
               },
             },
             { upsert: true }
@@ -933,11 +1175,43 @@ export async function seedDatabase() {
       }
     }
     bookingMap.set(item.reference, booking);
+    if (booking.paymentStatus === 'refunded' && booking.refundAmountPaise > 0) {
+      const attempt = await PaymentAttemptModel.findOne({ bookingId: booking._id }).lean();
+      if (attempt) {
+        const existingRf = await RefundRecordModel.countDocuments({ bookingId: booking._id });
+        if (existingRf === 0) {
+          await RefundRecordModel.create({
+            bookingId: booking._id,
+            paymentAttemptId: attempt._id,
+            amountPaise: booking.refundAmountPaise,
+            status: 'processed',
+            policyReason: `${booking.cancellationPolicySnapshot} cancellation policy`,
+            providerRefundId: attempt.providerRefundId || `rfnd_seed_${booking.reference}`,
+          });
+        }
+      }
+    }
+    if (booking.status === 'checked_out' && booking.settlementStatus === 'held') {
+      await SettlementJobModel.updateOne(
+        { bookingId: booking._id },
+        {
+          $setOnInsert: {
+            bookingId: booking._id,
+            hostProfileId: booking.hostProfileId,
+            idempotencyKey: `settle_${booking._id}_${booking.reference}`,
+            eligibleAt: booking.settlementEligibleAt || new Date(Date.now() + 6 * 60 * 60 * 1000),
+            status: 'scheduled',
+          },
+        },
+        { upsert: true }
+      );
+    }
   }
 
   // Seed Reviews (idempotent by bookingId)
   const b981 = bookingMap.get('RV-2026-0981');
   const b1002 = bookingMap.get('RV-2026-1002');
+  const b1015 = bookingMap.get('RV-2026-1015');
   if (b981) {
     await ReviewModel.updateOne(
       { bookingId: b981._id },
@@ -951,7 +1225,11 @@ export async function seedDatabase() {
           categories: { cleanliness: 5, checkIn: 5, communication: 5, wifiAndAccuracy: 5 },
           comment:
             'Spotless loft, super fast Wi-Fi for Zoom calls, and the keyless door code made midnight arrival effortless.',
+          photos: [
+            'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=900&q=80',
+          ],
           hostReply: 'Thank you Aarav! Wonderful welcoming you back at Cedar Court.',
+          hostReplyUpdatedAt: new Date('2026-09-16T10:00:00Z'),
         },
       },
       { upsert: true }
@@ -970,6 +1248,26 @@ export async function seedDatabase() {
           categories: { cleanliness: 5, checkIn: 5, communication: 5, wifiAndAccuracy: 4 },
           comment:
             'Walking distance to great coffee spots on 12th Main. The balcony greenery is even nicer in person.',
+        },
+      },
+      { upsert: true }
+    );
+  }
+  if (b1015) {
+    await ReviewModel.updateOne(
+      { bookingId: b1015._id },
+      {
+        $setOnInsert: {
+          apartmentId: assagao._id,
+          bookingId: b1015._id,
+          guestUserId: guest._id,
+          guestName: guest.name,
+          rating: 3,
+          categories: { cleanliness: 4, checkIn: 3, communication: 3, wifiAndAccuracy: 3 },
+          comment:
+            'Tropical courtyard is gorgeous, though Wi-Fi dipped during the late afternoon storm.',
+          reported: true,
+          reportReason: 'Host flagged ISP outage outside property control for Admin review',
         },
       },
       { upsert: true }
@@ -1092,6 +1390,43 @@ export async function seedDatabase() {
         body: 'Save 12% on 7+ night stays at verified Bistro & Bed lofts.',
         deepLink: '/(guest)/search',
         read: true,
+      },
+    ]);
+  }
+
+  // Seed Notifications for Host 1 & Host 2 (idempotent)
+  const existingHostNotifCount = await NotificationModel.countDocuments({
+    userId: hostUser._id,
+    recipientRole: 'host',
+  });
+  if (existingHostNotifCount === 0) {
+    await NotificationModel.create([
+      {
+        userId: hostUser._id,
+        recipientRole: 'host',
+        category: 'booking',
+        title: 'New Booking Request • RV-2026-1038',
+        body: 'Aarav Kulkarni requested Bandra Pali Boutique Studio (2026-12-19 → 2026-12-21). Approve or decline.',
+        deepLink: '/(host)/(tabs)/bookings',
+        read: false,
+      },
+      {
+        userId: hostUser._id,
+        recipientRole: 'host',
+        category: 'payout',
+        title: '8h Admin Escrow Timer Active • RV-2026-1029',
+        body: '₹9,000 net payout for Riya Deshpande releases from Admin Escrow after Checkout + 8h.',
+        deepLink: '/(host)/earnings',
+        read: false,
+      },
+      {
+        userId: host2User._id,
+        recipientRole: 'host',
+        category: 'booking',
+        title: 'Active In-House Guest • RV-2026-1033',
+        body: 'Riya Deshpande checked in at Fort Kochi Heritage Veranda (Door Code 5621# unlocked).',
+        deepLink: '/(host)/(tabs)/bookings',
+        read: false,
       },
     ]);
   }

@@ -25,6 +25,7 @@ export default function AdminReviewsModerationScreen() {
     apartments,
     moderateReviewByAdmin,
     deleteGuestReview,
+    confirmAction,
     logout,
   } = useAppState();
 
@@ -82,8 +83,16 @@ export default function AdminReviewsModerationScreen() {
         rightAction={
           <TouchableOpacity
             onPress={() => {
-              logout();
-              router.replace('/(auth)/welcome');
+              void confirmAction({
+                title: 'Sign Out',
+                message: 'Sign out of the Bistro & Bed Admin console?',
+                confirmText: 'Sign Out',
+                tone: 'danger',
+                onConfirm: () => {
+                  logout();
+                  router.replace('/(auth)/welcome');
+                },
+              });
             }}
             style={styles.logoutBtn}
           >
@@ -288,12 +297,23 @@ export default function AdminReviewsModerationScreen() {
                     size="sm"
                     variant={rev.hiddenByAdmin ? 'gold' : 'outline'}
                     onPress={() => {
-                      moderateReviewByAdmin(rev.id, { hiddenByAdmin: !rev.hiddenByAdmin });
-                      setNotice(
-                        rev.hiddenByAdmin
-                          ? 'Review restored to public listing.'
-                          : 'Review hidden from public listing.'
-                      );
+                      const nextHidden = !rev.hiddenByAdmin;
+                      void confirmAction({
+                        title: nextHidden ? 'Hide Public Review' : 'Restore Public Review',
+                        message: nextHidden
+                          ? `Hide ${rev.guestName}'s review from public listings and rating averages?`
+                          : `Restore ${rev.guestName}'s review to public listings?`,
+                        confirmText: nextHidden ? 'Hide Review' : 'Restore Review',
+                        tone: nextHidden ? 'warning' : 'primary',
+                        onConfirm: () => {
+                          moderateReviewByAdmin(rev.id, { hiddenByAdmin: nextHidden });
+                          setNotice(
+                            nextHidden
+                              ? 'Review hidden from public listing.'
+                              : 'Review restored to public listing.'
+                          );
+                        },
+                      });
                     }}
                     style={{ flex: 1 }}
                   />
@@ -303,8 +323,16 @@ export default function AdminReviewsModerationScreen() {
                       size="sm"
                       variant="primary"
                       onPress={() => {
-                        moderateReviewByAdmin(rev.id, { reported: false });
-                        setNotice('Marked owner flag as resolved.');
+                        void confirmAction({
+                          title: 'Resolve Review Flag',
+                          message: `Clear the reported flag on ${rev.guestName}'s review?`,
+                          confirmText: 'Resolve Flag',
+                          tone: 'primary',
+                          onConfirm: () => {
+                            moderateReviewByAdmin(rev.id, { reported: false });
+                            setNotice('Marked owner flag as resolved.');
+                          },
+                        });
                       }}
                       style={{ flex: 1 }}
                     />
@@ -314,8 +342,16 @@ export default function AdminReviewsModerationScreen() {
                     size="sm"
                     variant="danger"
                     onPress={() => {
-                      deleteGuestReview(rev.id);
-                      setNotice('Review deleted permanently.');
+                      void confirmAction({
+                        title: 'Delete Review Permanently',
+                        message: `Permanently delete ${rev.guestName}'s review and recalculate listing rating?`,
+                        confirmText: 'Delete Forever',
+                        tone: 'danger',
+                        onConfirm: async () => {
+                          await deleteGuestReview(rev.id);
+                          setNotice('Review deleted permanently.');
+                        },
+                      });
                     }}
                   />
                 </View>

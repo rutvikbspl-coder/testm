@@ -26,6 +26,7 @@ export default function HostListingsScreen() {
     toggleListingStatus,
     duplicateListing,
     deleteListing,
+    confirmAction,
     switchRole,
     logout,
   } = useAppState();
@@ -90,7 +91,13 @@ export default function HostListingsScreen() {
                 <View style={styles.info}>
                   <View style={styles.topRow}>
                     <Badge
-                      label={apt.status === 'published' ? 'Published' : 'Paused'}
+                      label={
+                        apt.status === 'published'
+                          ? 'Published'
+                          : apt.status === 'draft'
+                          ? 'Draft'
+                          : 'Paused'
+                      }
                       bg={
                         apt.status === 'published'
                           ? SemanticColors.successSoft
@@ -136,18 +143,30 @@ export default function HostListingsScreen() {
                   size="sm"
                   variant={apt.status === 'published' ? 'outline' : 'gold'}
                   onPress={() => {
-                    const res = toggleListingStatus(apt.id);
-                    if (!res.ok) {
-                      setNotice({ tone: 'warning', text: res.reason || 'Eligibility check failed.' });
-                    } else {
-                      setNotice({
-                        tone: 'success',
-                        text:
-                          apt.status === 'published'
-                            ? `"${apt.title}" is now paused.`
-                            : `"${apt.title}" is now published and visible to guests.`,
-                      });
-                    }
+                    const nextAction = apt.status === 'published' ? 'Pause' : 'Publish';
+                    void confirmAction({
+                      title: `${nextAction} Listing`,
+                      message:
+                        apt.status === 'published'
+                          ? `Pause "${apt.title}"? Guests won't be able to make new bookings while paused.`
+                          : `Publish "${apt.title}" so guests can book immediately?`,
+                      confirmText: nextAction,
+                      tone: apt.status === 'published' ? 'warning' : 'primary',
+                      onConfirm: () => {
+                        const res = toggleListingStatus(apt.id);
+                        if (!res.ok) {
+                          setNotice({ tone: 'warning', text: res.reason || 'Eligibility check failed.' });
+                        } else {
+                          setNotice({
+                            tone: 'success',
+                            text:
+                              apt.status === 'published'
+                                ? `"${apt.title}" is now paused.`
+                                : `"${apt.title}" is now published and visible to guests.`,
+                          });
+                        }
+                      },
+                    });
                   }}
                   style={{ flex: 1 }}
                 />

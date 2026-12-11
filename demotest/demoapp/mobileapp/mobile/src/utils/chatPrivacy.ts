@@ -37,7 +37,7 @@ export const CHAT_PRIVACY_CASE_STUDY: ChatSafetyRule[] = [
     id: 'rule_pre_checkin',
     title: '1. No Phone Numbers or Links Pre-Check-In',
     summary:
-      'Just like Airbnb, phone numbers, emails, social handles, and external payment links are blocked before check-in to prevent off-platform scams and preserve escrow protection.',
+      'Phone numbers, emails, social handles, and external payment links are masked before check-in to prevent off-platform scams and preserve payment protection.',
     icon: 'shield-checkmark-outline',
   },
   {

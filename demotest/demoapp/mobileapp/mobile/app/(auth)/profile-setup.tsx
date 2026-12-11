@@ -9,25 +9,30 @@ import { pickAndUploadImage } from '../../src/utils/cloudinary';
 
 export default function ProfileSetupScreen() {
   const { email } = useLocalSearchParams<{ email?: string }>();
-  const { appMode, loginWithEmailOtp, showToast } = useAppState();
+  const {
+    currentUser,
+    updateProfile,
+    becomeHost,
+    showToast,
+  } = useAppState();
 
-  const [name, setName] = useState('Riya Deshpande');
-  const [phone, setPhone] = useState('+91 98450 22334');
-  const [city, setCity] = useState('Bengaluru');
-  const [avatarUrl, setAvatarUrl] = useState('');
-  const [aadhaar, setAadhaar] = useState('5482-9104-7732');
-  const [idUploaded, setIdUploaded] = useState(true);
+  const [name, setName] = useState(currentUser?.name || '');
+  const [phone, setPhone] = useState(currentUser?.phone || '');
+  const [city, setCity] = useState(currentUser?.city || '');
+  const [avatarUrl, setAvatarUrl] = useState(currentUser?.avatarUrl || '');
+  const [aadhaar, setAadhaar] = useState('');
+  const [idUploaded, setIdUploaded] = useState(false);
   const [idDocUrl, setIdDocUrl] = useState('');
   const [uploading, setUploading] = useState<string | null>(null);
   const [alsoHost, setAlsoHost] = useState(false);
-  const [businessName, setBusinessName] = useState('Deshpande Serviced Homes');
-  const [propertyAddress, setPropertyAddress] = useState('Indiranagar, Bengaluru');
-  const [panNumber, setPanNumber] = useState('ABCDE1234F');
-  const [ifscCode, setIfscCode] = useState('HDFC0001234');
-  const [accountNo, setAccountNo] = useState('50100482910421');
+  const [businessName, setBusinessName] = useState('');
+  const [propertyAddress, setPropertyAddress] = useState('');
+  const [panNumber, setPanNumber] = useState('');
+  const [ifscCode, setIfscCode] = useState('');
+  const [accountNo, setAccountNo] = useState('');
   const [error, setError] = useState<string | undefined>();
 
-  const handleComplete = () => {
+  const handleComplete = async () => {
     if (!name.trim()) {
       setError('Full name is required');
       return;
@@ -47,37 +52,48 @@ export default function ProfileSetupScreen() {
     }
 
     const last4 = cleanAadhaar.slice(-4);
-    loginWithEmailOtp(
-      email || 'traveler.demo@roamverly.example',
-      name,
-      city,
-      alsoHost
-        ? {
-            businessName,
-            address: propertyAddress.trim() || `${city.trim() || 'Bengaluru'}, India`,
-            payoutBankLabel: `HDFC Bank •••• ${accountNo.slice(-4) || '1044'} (IFSC ${ifscCode.trim().toUpperCase()})`,
+    const kycVerification = {
+      idType: 'Aadhaar' as const,
+      idNumberMasked: `XXXX-XXXX-${last4}`,
+      documentFileName: idDocUrl ? 'Aadhaar_Cloudinary.jpg' : 'Aadhaar_Front_Back.pdf',
+      documentUrl: idDocUrl || undefined,
+      selfieVerified: true,
+      status: 'verified' as const,
+      verifiedAt: new Date().toISOString(),
+    };
+
+    if (currentUser) {
+      await updateProfile({
+        name: name.trim(),
+        city: city.trim(),
+        phone: phone.trim(),
+        avatarUrl: avatarUrl || undefined,
+        kycVerification,
+      });
+      if (alsoHost) {
+        const ok = await becomeHost(
+          businessName.trim(),
+          propertyAddress.trim() || `${city.trim() || 'Bengaluru'}, India`,
+          `Bank Account •••• ${accountNo.slice(-4) || '1044'} (IFSC ${ifscCode.trim().toUpperCase()})`,
+          {
             panNumber: panNumber.trim().toUpperCase(),
             aadhaarLast4: last4,
             propertyDocName: 'Property_Ownership_NOC.pdf',
             ifscCode: ifscCode.trim().toUpperCase(),
             accountNumberMasked: `•••• ${accountNo.slice(-4) || '1044'}`,
-          }
-        : undefined,
-      {
-        phone: phone.trim(),
-        avatarUrl: avatarUrl || undefined,
-        kycVerification: {
-          idType: 'Aadhaar',
-          idNumberMasked: `XXXX-XXXX-${last4}`,
-          documentFileName: 'Aadhaar_Front_Back.pdf',
-          documentUrl: idDocUrl || undefined,
-          selfieVerified: true,
-          status: 'verified',
-          verifiedAt: new Date().toISOString(),
-        },
+          },
+          { kycVerification }
+        );
+        if (ok) {
+          router.replace('/(host)/dashboard');
+          return;
+        }
       }
-    );
-    router.replace(alsoHost ? '/(host)/dashboard' : '/(guest)/explore');
+      router.replace('/(guest)/explore');
+      return;
+    }
+
+    router.replace('/(auth)/welcome');
   };
 
   return (
@@ -104,7 +120,7 @@ export default function ProfileSetupScreen() {
                   ? 'Uploading...'
                   : avatarUrl
                   ? 'Change Profile Photo'
-                  : 'Upload Profile Photo (Cloudinary)'
+                  : 'Upload Profile Photo'
               }
               size="sm"
               variant="outline"
@@ -116,7 +132,7 @@ export default function ProfileSetupScreen() {
                   const res = await pickAndUploadImage({
                     folder: 'roamverly/avatars',
                     aspect: [1, 1],
-                    appMode,
+                    appMode: 'live',
                   });
                   if (res) {
                     setAvatarUrl(res.url);
@@ -156,7 +172,7 @@ export default function ProfileSetupScreen() {
               try {
                 const res = await pickAndUploadImage({
                   folder: 'roamverly/kyc',
-                  appMode,
+                  appMode: 'live',
                 });
                 if (res) {
                   setIdDocUrl(res.url);

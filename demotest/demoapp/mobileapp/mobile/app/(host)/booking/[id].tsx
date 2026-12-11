@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, Switch, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StayDateRangePicker } from '../../../src/components/StayDateRangePicker';
+import { SupportContactCard } from '../../../src/components/SupportContactCard';
 import {
   AppHeader,
   Badge,
@@ -44,9 +45,11 @@ export default function HostBookingDetailScreen() {
     verifyCheckIn,
     verifyCheckOut,
     markNoShow,
-    advanceDemoSettlementClock8h,
+    advanceSettlementClock8h,
+    issueHostRefund,
     startConversationForBooking,
     sendHostReachOut,
+    confirmAction,
   } = useAppState();
   const [notice, setNotice] = useState<string | undefined>();
 
@@ -74,6 +77,17 @@ export default function HostBookingDetailScreen() {
   const [roomCodeInput, setRoomCodeInput] = useState(
     booking && apt ? resolveBookingAccessDetails(booking, apt).roomAccessCode : ''
   );
+  const [refundInrInput, setRefundInrInput] = useState('');
+  const [refundReason, setRefundReason] = useState('');
+  const [cancelWithRefund, setCancelWithRefund] = useState(true);
+  const [refundBusy, setRefundBusy] = useState(false);
+
+  useEffect(() => {
+    if (booking) {
+      const remPaise = Math.max(0, booking.grossAmountPaise - (booking.refundAmountPaise || 0));
+      setRefundInrInput(String(Math.round(remPaise / 100)));
+    }
+  }, [booking?.id, booking?.grossAmountPaise, booking?.refundAmountPaise]);
 
   useEffect(() => {
     if (booking) {
@@ -213,6 +227,16 @@ export default function HostBookingDetailScreen() {
             <Text style={styles.finLabel}>2. Platform Commission Fee</Text>
             <Text style={styles.finVal}>-{formatInrFromPaise(booking.commissionPaise)}</Text>
           </View>
+          {(booking.refundAmountPaise || 0) > 0 ? (
+            <View style={styles.finRow}>
+              <Text style={[styles.finLabel, { color: SemanticColors.info }]}>
+                Guest Refund Processed
+              </Text>
+              <Text style={[styles.finVal, { color: SemanticColors.info }]}>
+                -{formatInrFromPaise(booking.refundAmountPaise)}
+              </Text>
+            </View>
+          ) : null}
           <View style={styles.finRow}>
             <Text style={styles.finNetLabel}>3. Owner Receives (After 8h)</Text>
             <Text style={styles.finNetVal}>{formatInrFromPaise(booking.hostPayablePaise)}</Text>
@@ -399,8 +423,16 @@ export default function HostBookingDetailScreen() {
                 title="Decline"
                 variant="danger"
                 onPress={() => {
-                  respondToBookingRequest(booking.id, 'decline');
-                  setNotice('Booking request declined and inventory released.');
+                  void confirmAction({
+                    title: 'Decline Booking Request',
+                    message: `Decline ${booking.guestName}'s request and release these dates back to calendar?`,
+                    confirmText: 'Decline Request',
+                    tone: 'danger',
+                    onConfirm: () => {
+                      respondToBookingRequest(booking.id, 'decline');
+                      setNotice('Booking request declined and inventory released.');
+                    },
+                  });
                 }}
                 style={{ flex: 1 }}
               />
@@ -408,8 +440,16 @@ export default function HostBookingDetailScreen() {
                 title="Accept Request"
                 variant="gold"
                 onPress={() => {
-                  respondToBookingRequest(booking.id, 'accept');
-                  setNotice('Request accepted — guest notified to complete payment.');
+                  void confirmAction({
+                    title: 'Accept Booking Request',
+                    message: `Approve ${booking.guestName}'s stay and notify them to complete payment?`,
+                    confirmText: 'Accept Request',
+                    tone: 'primary',
+                    onConfirm: () => {
+                      respondToBookingRequest(booking.id, 'accept');
+                      setNotice('Request accepted — guest notified to complete payment.');
+                    },
+                  });
                 }}
                 style={{ flex: 1 }}
               />
@@ -667,16 +707,32 @@ export default function HostBookingDetailScreen() {
                   title="Verify Guest Arrival (Check-In)"
                   variant="primary"
                   onPress={() => {
-                    verifyCheckIn(booking.id);
-                    setNotice('Guest check-in timestamp verified.');
+                    void confirmAction({
+                      title: 'Confirm Guest Check-In',
+                      message: `Mark ${booking.guestName} as checked in now?`,
+                      confirmText: 'Verify Check-In',
+                      tone: 'primary',
+                      onConfirm: () => {
+                        verifyCheckIn(booking.id);
+                        setNotice('Guest check-in timestamp verified.');
+                      },
+                    });
                   }}
                 />
                 <Button
                   title="Mark No-Show"
                   variant="outline"
                   onPress={() => {
-                    markNoShow(booking.id);
-                    setNotice('Booking marked as No-Show.');
+                    void confirmAction({
+                      title: 'Mark Guest No-Show',
+                      message: `Mark ${booking.guestName} (${booking.reference}) as a No-Show and release inventory? This cannot be undone.`,
+                      confirmText: 'Mark No-Show',
+                      tone: 'danger',
+                      onConfirm: () => {
+                        markNoShow(booking.id);
+                        setNotice('Booking marked as No-Show.');
+                      },
+                    });
                   }}
                 />
               </>
@@ -687,25 +743,43 @@ export default function HostBookingDetailScreen() {
                 title="Verify Departure (Check-Out & Start 8h Timer)"
                 variant="gold"
                 onPress={() => {
-                  verifyCheckOut(booking.id);
-                  setNotice('Check-out verified! 8-hour Admin Escrow countdown started.');
+                  void confirmAction({
+                    title: 'Confirm Guest Check-Out',
+                    message: `Verify ${booking.guestName}'s departure and start the 8-hour payout release window?`,
+                    confirmText: 'Verify Check-Out',
+                    tone: 'warning',
+                    onConfirm: () => {
+                      verifyCheckOut(booking.id);
+                      setNotice('Check-out verified! 8-hour escrow countdown started.');
+                    },
+                  });
                 }}
               />
             ) : null}
 
-            {booking.paymentStatus === 'captured' && booking.settlementStatus !== 'settled' ? (
+            {['captured', 'partially_refunded'].includes(booking.paymentStatus) &&
+            booking.settlementStatus !== 'settled' &&
+            booking.hostPayablePaise > 0 ? (
               <Button
                 title={
                   booking.status === 'checked_out'
-                    ? `Demo: Advance +8h → Credit Host ${formatInrFromPaise(booking.hostPayablePaise)}`
-                    : `Showcase: Fast-Forward Checkout + 8h → Credit Host ${formatInrFromPaise(booking.hostPayablePaise)}`
+                    ? `Release Payout (+8h) • ${formatInrFromPaise(booking.hostPayablePaise)}`
+                    : `Complete Checkout + 8h Settlement • ${formatInrFromPaise(booking.hostPayablePaise)}`
                 }
                 variant="gold"
                 onPress={() => {
-                  advanceDemoSettlementClock8h(booking.id);
-                  setNotice(
-                    `Admin Escrow released! Credited ${formatInrFromPaise(booking.hostPayablePaise)} (Gross ${formatInrFromPaise(booking.grossAmountPaise)} − Commission ${formatInrFromPaise(booking.commissionPaise)}) to Host Account.`
-                  );
+                  void confirmAction({
+                    title: 'Complete Escrow Settlement',
+                    message: `Release ${formatInrFromPaise(booking.hostPayablePaise)} (after ₹${Math.round(booking.commissionPaise / 100)} platform fee) to your payout bank?`,
+                    confirmText: 'Release Payout',
+                    tone: 'primary',
+                    onConfirm: () => {
+                      advanceSettlementClock8h(booking.id);
+                      setNotice(
+                        `Escrow released! Credited ${formatInrFromPaise(booking.hostPayablePaise)} (Gross ${formatInrFromPaise(booking.grossAmountPaise)} − Commission ${formatInrFromPaise(booking.commissionPaise)}) to Host Account.`
+                      );
+                    },
+                  });
                 }}
               />
             ) : null}
@@ -719,6 +793,150 @@ export default function HostBookingDetailScreen() {
             ) : null}
           </View>
         </Card>
+
+        {['captured', 'partially_refunded'].includes(booking.paymentStatus) &&
+        booking.settlementStatus !== 'settled' &&
+        booking.grossAmountPaise - (booking.refundAmountPaise || 0) >= 100 ? (
+          <Card style={styles.refundCard}>
+            <Text style={styles.sectionTitle}>Issue Guest Refund (Admin Escrow)</Text>
+            <Text style={styles.meta}>
+              Refundable escrow balance:{' '}
+              {formatInrFromPaise(
+                Math.max(0, booking.grossAmountPaise - (booking.refundAmountPaise || 0))
+              )}{' '}
+              • Funds return directly from Bistro &amp; Bed Escrow to guest.
+            </Text>
+            <View style={styles.quickReachChips}>
+              <TouchableOpacity
+                onPress={() =>
+                  setRefundInrInput(
+                    String(
+                      Math.round(
+                        Math.max(0, booking.grossAmountPaise - (booking.refundAmountPaise || 0)) /
+                          100
+                      )
+                    )
+                  )
+                }
+                style={styles.reachPillGold}
+              >
+                <Text style={styles.reachPillText}>100% Full Refund</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() =>
+                  setRefundInrInput(
+                    String(
+                      Math.max(
+                        1,
+                        Math.round(
+                          Math.max(
+                            0,
+                            booking.grossAmountPaise - (booking.refundAmountPaise || 0)
+                          ) / 200
+                        )
+                      )
+                    )
+                  )
+                }
+                style={styles.reachPill}
+              >
+                <Text style={styles.reachPillText}>50% Partial Refund</Text>
+              </TouchableOpacity>
+            </View>
+            <InputField
+              label="Refund Amount (INR)"
+              value={refundInrInput}
+              onChangeText={setRefundInrInput}
+              keyboardType="number-pad"
+            />
+            <InputField
+              label="Refund Reason"
+              placeholder="e.g., Early check-out goodwill or maintenance credit"
+              value={refundReason}
+              onChangeText={setRefundReason}
+            />
+            {['awaiting_host_approval', 'awaiting_payment', 'confirmed'].includes(booking.status) ? (
+              <View style={styles.autoRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.autoLabel}>Cancel Stay &amp; Release Calendar Dates</Text>
+                  <Text style={styles.meta}>
+                    Turn off to grant a partial refund while keeping booking active.
+                  </Text>
+                </View>
+                <Switch
+                  value={cancelWithRefund}
+                  onValueChange={setCancelWithRefund}
+                  trackColor={{ false: '#CBD5E1', true: SemanticColors.danger }}
+                  thumbColor={BrandColors.deepNavy}
+                />
+              </View>
+            ) : null}
+            <Button
+              title={`Refund Guest ${formatInrFromPaise(
+                Math.max(0, Math.round(Number(refundInrInput) || 0) * 100)
+              )}`}
+              variant="danger"
+              loading={refundBusy}
+              onPress={() => {
+                const maxRemPaise = Math.max(
+                  0,
+                  booking.grossAmountPaise - (booking.refundAmountPaise || 0)
+                );
+                const reqPaise = Math.min(
+                  maxRemPaise,
+                  Math.max(0, Math.round((Number(refundInrInput) || 0) * 100))
+                );
+                if (reqPaise < 100) {
+                  setNotice('Enter a valid refund amount of at least ₹1.');
+                  return;
+                }
+                if (refundReason.trim().length < 3) {
+                  setNotice('Enter a short refund reason for audit & guest notification.');
+                  return;
+                }
+                void confirmAction({
+                  title: 'Confirm Owner Refund',
+                  message: `Refund ${formatInrFromPaise(reqPaise)} to ${booking.guestName}${
+                    cancelWithRefund &&
+                    ['awaiting_host_approval', 'awaiting_payment', 'confirmed'].includes(
+                      booking.status
+                    )
+                      ? ' and cancel stay'
+                      : ''
+                  }?`,
+                  confirmText: 'Issue Refund',
+                  tone: 'danger',
+                  onConfirm: async () => {
+                    setRefundBusy(true);
+                    try {
+                      const ok = await issueHostRefund({
+                        bookingId: booking.id,
+                        refundAmountPaise: reqPaise,
+                        cancelBooking: cancelWithRefund,
+                        reason: refundReason.trim(),
+                      });
+                      if (ok) {
+                        setRefundReason('');
+                        setNotice(
+                          `Issued ${formatInrFromPaise(reqPaise)} refund for ${booking.reference}.`
+                        );
+                      }
+                    } finally {
+                      setRefundBusy(false);
+                    }
+                  },
+                });
+              }}
+            />
+          </Card>
+        ) : null}
+
+        <SupportContactCard
+          role="host"
+          bookingReference={booking.reference}
+          title="Host Care, Escrow (+8h) & Refund Support"
+          compact
+        />
       </View>
     </ScreenWrapper>
   );
@@ -820,6 +1038,7 @@ const styles = StyleSheet.create({
   autoLabel: { ...Typography.bodySemi, color: BrandColors.deepNavy },
   eligibleText: { ...Typography.caption, color: SemanticColors.info, fontWeight: '700', marginTop: 4 },
   opsBtns: { gap: 8, marginTop: 10 },
+  refundCard: { gap: 8, borderColor: SemanticColors.dangerSoft, backgroundColor: '#FFF9FA' },
   verifyGuestCard: { gap: 6, borderColor: '#BFDBFE', backgroundColor: '#F8FAFC' },
   verifyGuestHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   guestAvatar: {

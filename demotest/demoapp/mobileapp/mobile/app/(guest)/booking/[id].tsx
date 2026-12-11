@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StayDateRangePicker } from '../../../src/components/StayDateRangePicker';
 import { ReviewFormCard, ReviewPhotosStrip } from '../../../src/components/ReviewWidgets';
+import { SupportContactCard } from '../../../src/components/SupportContactCard';
 import { pickAndUploadImage } from '../../../src/utils/cloudinary';
 import {
   AppHeader,
@@ -41,6 +42,7 @@ export default function GuestBookingDetailScreen() {
     apartments,
     reviews,
     showToast,
+    confirmAction,
     requestGuestBookingChange,
     getCancelRefundPreviewPaise,
     cancelGuestBooking,
@@ -49,7 +51,6 @@ export default function GuestBookingDetailScreen() {
     deleteGuestReview,
     attachGuestBookingPhoto,
     startConversationForBooking,
-    respondToBookingRequest,
     verifyCheckIn,
     verifyCheckOut,
   } = useAppState();
@@ -160,7 +161,7 @@ export default function GuestBookingDetailScreen() {
 
         {canPayNow ? (
           <Button
-            title="Complete Payment via Razorpay Demo"
+            title="Complete Payment via Razorpay"
             variant="gold"
             icon="card-outline"
             onPress={() =>
@@ -259,24 +260,6 @@ export default function GuestBookingDetailScreen() {
                 }}
               />
             </View>
-          </Card>
-        ) : null}
-
-        {appMode === 'demo' && booking.status === 'awaiting_host_approval' ? (
-          <Card style={styles.simBox}>
-            <Text style={styles.simTitle}>Demo Request Shortcut</Text>
-            <Text style={styles.simSub}>
-              Approve this booking request without switching to Owner mode:
-            </Text>
-            <Button
-              title="Demo: Simulate Owner Approval → Pay Now"
-              variant="gold"
-              size="sm"
-              onPress={() => {
-                respondToBookingRequest(booking.id, 'accept');
-                setNotice('Owner approval simulated! You can now complete payment.');
-              }}
-            />
           </Card>
         ) : null}
 
@@ -568,8 +551,16 @@ export default function GuestBookingDetailScreen() {
                   size="sm"
                   variant="ghost"
                   onPress={() => {
-                    deleteGuestReview(existingReview.id);
-                    setNotice('Review deleted — you can submit a new review below.');
+                    void confirmAction({
+                      title: 'Delete Review',
+                      message: 'Are you sure you want to delete your stay review?',
+                      confirmText: 'Delete',
+                      tone: 'danger',
+                      onConfirm: async () => {
+                        await deleteGuestReview(existingReview.id);
+                        setNotice('Review deleted — you can submit a new review below.');
+                      },
+                    });
                   }}
                   style={styles.halfBtn}
                 />
@@ -581,6 +572,13 @@ export default function GuestBookingDetailScreen() {
             <Text style={styles.reviewedNote}>✓ Thank you! Your review has been published.</Text>
           </Card>
         ) : null}
+
+        <SupportContactCard
+          role="guest"
+          bookingReference={booking.reference}
+          title="Stay, Cancellation & Refund Support"
+          compact
+        />
       </View>
     </ScreenWrapper>
   );

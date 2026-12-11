@@ -9,6 +9,7 @@ import { PaymentAttemptModel } from '../models/Finance';
 import { HostProfileModel } from '../models/HostProfile';
 import { ReviewModel, WishlistModel } from '../models/Social';
 import {
+  attachAvailabilityToApartments,
   cancelGuestBookingWithRefund,
   changeGuestBookingDates,
   computeBookingQuote,
@@ -17,6 +18,7 @@ import {
   getGuestPropertyBookingCount,
   PRO_GUEST_DISCOUNT_PCT,
   PRO_GUEST_REQUIRED_STAYS,
+  recalculateApartmentRating,
   verifyCheckInTimestamp,
   verifyCheckOutTimestamp,
 } from '../services/bookingService';
@@ -28,39 +30,6 @@ import {
 } from '../services/paymentService';
 
 export const guestRouter = Router();
-
-async function attachAvailabilityToApartments<T extends { _id: unknown }>(apartments: T[]) {
-  if (apartments.length === 0) return [];
-  const aptIds = apartments.map((a) => a._id);
-  const days = await AvailabilityDayModel.find({
-    apartmentId: { $in: aptIds },
-    $or: [{ state: { $in: ['booked', 'blocked'] } }, { holdExpiresAt: { $gt: new Date() } }],
-  })
-    .select('apartmentId unitId date state note')
-    .lean();
-
-  const byApt = new Map<string, typeof days>();
-  for (const day of days) {
-    const key = String(day.apartmentId);
-    const list = byApt.get(key) || [];
-    list.push(day);
-    byApt.set(key, list);
-  }
-  return apartments.map((apt) => ({
-    ...apt,
-    availabilityDays: byApt.get(String(apt._id)) || [],
-  }));
-}
-
-async function recalculateApartmentRating(apartmentId: mongoose.Types.ObjectId | string) {
-  const reviews = await ReviewModel.find({ apartmentId }).select('rating').lean();
-  const reviewCount = reviews.length;
-  const rating =
-    reviewCount > 0
-      ? Number((reviews.reduce((s, r) => s + r.rating, 0) / reviewCount).toFixed(2))
-      : 5.0;
-  await ApartmentModel.updateOne({ _id: apartmentId }, { $set: { rating, reviewCount } });
-}
 
 // G02 / G03 Discovery & Paginated Search
 guestRouter.get('/apartments', async (req, res) => {
@@ -136,6 +105,9 @@ guestRouter.get('/apartments/search', async (req, res) => {
 
 // G04 Apartment Details & Reviews
 guestRouter.get('/apartments/:id', async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError(404, 'NOT_FOUND', 'Apartment not found');
+  }
   const apartment = await ApartmentModel.findById(req.params.id)
     .populate('hostUserId', 'name phone avatarUrl')
     .populate('hostProfileId', 'businessName bio address rating reviewCount responseRate joinedYear')
@@ -203,6 +175,12 @@ guestRouter.post('/wishlists/toggle', requireAuth, async (req, res) => {
     wishlist.savedApartmentIds = exists
       ? wishlist.savedApartmentIds.filter((id) => String(id) !== apartmentId)
       : [...wishlist.savedApartmentIds, apartmentId as never];
+    if (exists && Array.isArray(wishlist.collections)) {
+      wishlist.collections = wishlist.collections.map((col) => ({
+        ...col,
+        apartmentIds: col.apartmentIds.filter((id) => String(id) !== apartmentId),
+      }));
+    }
     await wishlist.save();
   }
   res.json({
@@ -331,12 +309,15 @@ guestRouter.post('/bookings', requireAuth, requireRole('guest', 'host'), async (
 guestRouter.get('/bookings/guest', requireAuth, async (req, res) => {
   const page = Math.max(1, Number(req.query.page || 1));
   const limit = Math.min(50, Math.max(1, Number(req.query.limit || 20)));
-  const filter: Record<string, unknown> = { guestUserId: req.auth!.userId };
+  const filter: Record<string, unknown> = {
+    guestUserId: req.auth!.userId,
+    isOfflineWalkIn: { $ne: true },
+  };
   if (req.query.status) filter.status = String(req.query.status);
 
   const [items, total] = await Promise.all([
     BookingModel.find(filter)
-      .populate('apartmentId', 'title city neighborhood galleryImages checkInTime checkOutTime')
+      .populate('apartmentId', 'title city neighborhood galleryImages checkInTime checkOutTime checkInGuide')
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)

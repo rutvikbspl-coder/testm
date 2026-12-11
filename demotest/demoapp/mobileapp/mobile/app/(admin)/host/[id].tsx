@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,9 +11,10 @@ import {
   ScreenWrapper,
 } from '../../../src/components/UI';
 import { ListingImage } from '../../../src/components/ListingImage';
+import { roamverlyApi } from '../../../src/services/api';
 import { useAppState } from '../../../src/store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../../src/theme/tokens';
-import { buildAdminHostsList } from '../../../src/utils/adminHosts';
+import { AdminHostSummary, buildAdminHostsList } from '../../../src/utils/adminHosts';
 import {
   formatDateTime,
   formatInrFromPaise,
@@ -23,21 +24,119 @@ import {
 
 export default function AdminHostProfileDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { apartments, bookings, payments, reviews, currentUser, logout } = useAppState();
+  const { appMode, adminHosts, apartments, bookings, payments, reviews, currentUser, logout } =
+    useAppState();
+
+  const [directHost, setDirectHost] = useState<AdminHostSummary | null>(null);
 
   const hosts = useMemo(
     () =>
-      buildAdminHostsList({
-        apartments,
-        bookings,
-        payments,
-        reviews,
-        currentUser,
-      }),
-    [apartments, bookings, payments, reviews, currentUser]
+      appMode === 'live' && adminHosts.length > 0
+        ? adminHosts
+        : buildAdminHostsList({
+            apartments,
+            bookings,
+            payments,
+            reviews,
+            currentUser,
+          }),
+    [appMode, adminHosts, apartments, bookings, payments, reviews, currentUser]
   );
 
-  const host = hosts.find((h) => h.hostId === id);
+  const cachedHost = hosts.find((h) => h.hostId === id);
+
+  useEffect(() => {
+    if (cachedHost || appMode !== 'live' || !id || !/^[a-f\d]{24}$/i.test(id)) return;
+    let active = true;
+    void roamverlyApi
+      .getAdminHostDetails(id)
+      .then(({ data }) => {
+        if (!active || !data?.hostProfile) return;
+        const hp = data.hostProfile;
+        const u = hp.userId || {};
+        const pays = Array.isArray(data.payments) ? data.payments : [];
+        const captured = pays.filter((p: Record<string, any>) => p.status === 'captured');
+        const hpName = u.name || 'Owner';
+        setDirectHost({
+          hostId: String(hp._id),
+          hostName: hpName,
+          initials:
+            hpName
+              .split(' ')
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((s: string) => s[0]?.toUpperCase() || '')
+              .join('') || 'BB',
+          businessName: hp.businessName || `${hpName} Residences`,
+          bio: hp.bio || '',
+          address: hp.address || '',
+          contactPhone: hp.contactPhone || u.phone || '',
+          contactEmail: u.email || '',
+          verificationStatus: hp.verificationStatus || 'verified',
+          payoutReady: Boolean(hp.payoutReady),
+          payoutBankLabel: hp.payoutBankLabel || '',
+          routeAccountId: hp.routeAccountId || '',
+          panNumber: hp.panNumber || 'VERIFIED_ON_FILE',
+          aadhaarLast4: hp.aadhaarLast4 || u.kycVerification?.idNumberMasked?.slice(-4) || '0000',
+          propertyDocName: hp.propertyDocName || 'Property_Ownership_Doc.pdf',
+          gstin: hp.gstin,
+          ifscCode: hp.ifscCode || 'VERIFIED',
+          accountNumberMasked: hp.accountNumberMasked || '••••',
+          rating: hp.rating || 5.0,
+          reviewCount: Array.isArray(data.reviews) ? data.reviews.length : hp.reviewCount || 0,
+          responseRate: hp.responseRate || 98,
+          joinedYear: hp.joinedYear || 2026,
+          listings: [],
+          bookings: [],
+          reviews: [],
+          payments: pays.map((p: Record<string, any>) => ({
+            id: String(p._id),
+            bookingId: String(p.bookingId),
+            bookingReference: p.bookingReference || '',
+            guestId: String(p.guestUserId || ''),
+            guestName: 'Guest',
+            hostId: String(hp._id),
+            hostName: hpName,
+            method: p.method || 'UPI',
+            status: p.status || 'captured',
+            grossAmountPaise: Number(p.grossAmountPaise || 0),
+            commissionPaise: Number(p.commissionPaise || 0),
+            gatewayFeePaise: Number(p.gatewayFeePaise || 0),
+            hostPayablePaise: Number(p.hostPayablePaise || 0),
+            refundAmountPaise: Number(p.refundAmountPaise || 0),
+            refundStatus: p.refundStatus || 'none',
+            settlementStatus: p.settlementStatus || 'held',
+            releaseEligibilityLabel: p.settlementStatus === 'settled' ? 'Settled' : 'Held +8h',
+            providerOrderId: p.providerOrderId || '',
+            providerPaymentId: p.providerPaymentId || '',
+            createdAt: p.createdAt || new Date().toISOString(),
+            isDemo: Boolean(p.isDemo),
+          })),
+          publishedCount: Array.isArray(data.apartments)
+            ? data.apartments.filter((a: Record<string, any>) => a.status === 'published').length
+            : 0,
+          activeStaysCount: Array.isArray(data.bookings)
+            ? data.bookings.filter((b: Record<string, any>) =>
+                ['confirmed', 'checked_in'].includes(b.status)
+              ).length
+            : 0,
+          grossCapturedPaise: captured.reduce((s: number, p: any) => s + Number(p.grossAmountPaise || 0), 0),
+          commissionPaise: captured.reduce((s: number, p: any) => s + Number(p.commissionPaise || 0), 0),
+          heldEscrowGrossPaise: captured
+            .filter((p: any) => p.settlementStatus !== 'settled')
+            .reduce((s: number, p: any) => s + Number(p.grossAmountPaise || 0), 0),
+          settledNetPaise: captured
+            .filter((p: any) => p.settlementStatus === 'settled')
+            .reduce((s: number, p: any) => s + Number(p.hostPayablePaise || 0), 0),
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [cachedHost, appMode, id]);
+
+  const host = cachedHost || directHost;
 
   if (!host) {
     return (
@@ -178,7 +277,7 @@ export default function AdminHostProfileDetailScreen() {
           )}
           <Divider />
           <Text style={styles.readOnlyNote}>
-            Option 1 Read-Only Admin Scope: Owner verification edits, commission overrides, and manual payout triggers are disabled.
+            Read-Only Admin Audit: Owner verification edits, commission overrides, and manual payout triggers are disabled.
           </Text>
         </Card>
       </View>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, Switch, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { SupportContactCard } from '../../../src/components/SupportContactCard';
 import { pickAndUploadImage } from '../../../src/utils/cloudinary';
 import {
   AccountRequiredGate,
@@ -36,6 +37,7 @@ export default function GuestProfileScreen() {
     scheduleBackgroundTestNotification,
     enableBackgroundPushNotifications,
     pushPermissionStatus,
+    confirmAction,
     logout,
     deleteAccountLive,
     savedIds,
@@ -399,12 +401,11 @@ export default function GuestProfileScreen() {
           />
         </Card>
 
+        <SupportContactCard role="guest" compact />
+
         <Card>
-          <Text style={styles.cardHeading}>Support, Privacy & Terms</Text>
-          <Text style={styles.supportText}>
-            Platform Support: {BrandMeta.supportEmail} • {BrandMeta.supportPhone}
-          </Text>
-          <TouchableOpacity onPress={() => router.push('/(auth)/legal')} style={{ marginTop: 8 }}>
+          <Text style={styles.cardHeading}>Privacy &amp; Terms</Text>
+          <TouchableOpacity onPress={() => router.push('/(auth)/legal')} style={{ marginTop: 4 }}>
             <Text style={styles.linkText}>
               Open Privacy Policy, Terms &amp; Account Deletion Info
             </Text>
@@ -423,12 +424,20 @@ export default function GuestProfileScreen() {
         </Card>
 
         <Button
-          title={appMode === 'live' ? 'Log Out' : 'Log Out / Switch Demo Role'}
+          title="Sign Out"
           variant="outline"
           icon="log-out-outline"
           onPress={() => {
-            logout();
-            router.replace('/(auth)/welcome');
+            void confirmAction({
+              title: 'Sign Out',
+              message: 'Are you sure you want to sign out of Bistro & Bed?',
+              confirmText: 'Sign Out',
+              tone: 'danger',
+              onConfirm: () => {
+                logout();
+                router.replace('/(auth)/welcome');
+              },
+            });
           }}
         />
 

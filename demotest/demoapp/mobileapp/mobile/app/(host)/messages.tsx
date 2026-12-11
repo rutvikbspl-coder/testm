@@ -11,7 +11,7 @@ import { formatDateTime } from '../../src/utils/format';
 export default function HostMessagesScreen() {
   const { conversations, bookings, currentUser, startConversationForBooking } = useAppState();
   const hostId = currentUser?.hostProfile?.id || 'host_01';
-  const hostThreads = conversations.filter((c) => c.hostId === hostId);
+  const hostThreads = conversations.filter((c) => c.hostId === hostId || c.hostId === currentUser?.id);
   const hostBookings = bookings.filter((b) => b.hostId === hostId);
 
   return (

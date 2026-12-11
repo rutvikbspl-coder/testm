@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, Switch, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
+import { SupportContactCard } from '../../src/components/SupportContactCard';
 import {
   AppHeader,
   Badge,
@@ -23,15 +24,16 @@ export default function HostEarningsScreen() {
   const {
     bookings,
     currentUser,
-    zeroCommissionDemo,
-    setZeroCommissionDemo,
-    advanceDemoSettlementClock8h,
+    confirmAction,
+    advanceSettlementClock8h,
   } = useAppState();
   const [notice, setNotice] = useState<string | undefined>();
 
   const hostId = currentUser?.hostProfile?.id || 'host_01';
   const paidHostBookings = bookings.filter(
-    (b) => b.hostId === hostId && b.paymentStatus === 'captured'
+    (b) =>
+      b.hostId === hostId &&
+      ['captured', 'partially_refunded', 'refunded'].includes(b.paymentStatus)
   );
 
   const grossTotal = paidHostBookings.reduce((s, b) => s + b.grossAmountPaise, 0);
@@ -86,47 +88,16 @@ export default function HostEarningsScreen() {
           </View>
           <Divider />
           <View style={styles.flowBox}>
-            <Text style={styles.flowTitle}>Showcase Payment & 8-Hour Hold Flow</Text>
+            <Text style={styles.flowTitle}>Escrow &amp; 8-Hour Settlement Flow</Text>
             <Text style={styles.flowStep}>
-              1. Guest Pays → 100% of Gross ({formatInrFromPaise(grossTotal)} total) goes directly into Roamverly Admin Escrow Account.
+              1. Guest Pays → 100% of Gross ({formatInrFromPaise(grossTotal)} total) goes directly into Bistro &amp; Bed Escrow Account.
             </Text>
             <Text style={styles.flowStep}>
-              2. Held During Stay & 8 Hours Post Check-Out → Protects guest check-in & dispute window.
+              2. Held During Stay &amp; 8 Hours Post Check-Out → Protects guest check-in &amp; dispute window.
             </Text>
             <Text style={styles.flowStep}>
-              3. After 8 Hours → Platform deducts Commission Fee and transfers Net Payout to {currentUser?.hostProfile?.payoutBankLabel || 'HDFC Bank •••• 4821'}.
+              3. After 8 Hours → Platform deducts Commission Fee (₹1,000/booking) and transfers Net Payout to {currentUser?.hostProfile?.payoutBankLabel || 'Verified Payout Bank'}.
             </Text>
-          </View>
-        </Card>
-
-        <Card>
-          <View style={styles.toggleRow}>
-            <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <Text style={styles.toggleTitle}>Demo Config: ₹0 Commission Mode</Text>
-                <Badge
-                  label={zeroCommissionDemo ? '₹0 ACTIVE' : '₹1,000 DEFAULT'}
-                  bg={zeroCommissionDemo ? SemanticColors.successSoft : BrandColors.warmGoldSoft}
-                  fg={zeroCommissionDemo ? SemanticColors.success : BrandColors.warmGoldDark}
-                />
-              </View>
-              <Text style={styles.toggleSub}>
-                Default fixed commission is ₹1,000/booking; toggle ₹0 to showcase zero-commission bookings.
-              </Text>
-            </View>
-            <Switch
-              value={zeroCommissionDemo}
-              onValueChange={(val) => {
-                setZeroCommissionDemo(val);
-                setNotice(
-                  val
-                    ? '₹0 Commission Demo Mode enabled for new bookings.'
-                    : 'Default ₹1,000 fixed commission restored for new bookings.'
-                );
-              }}
-              trackColor={{ false: '#CBD5E1', true: BrandColors.warmGold }}
-              thumbColor={BrandColors.deepNavy}
-            />
           </View>
         </Card>
 
@@ -153,6 +124,16 @@ export default function HostEarningsScreen() {
                 <Text style={styles.finLabel}>2. Platform Commission Fee</Text>
                 <Text style={styles.finVal}>-{formatInrFromPaise(b.commissionPaise)}</Text>
               </View>
+              {(b.refundAmountPaise || 0) > 0 ? (
+                <View style={styles.finLine}>
+                  <Text style={[styles.finLabel, { color: SemanticColors.info }]}>
+                    Guest Refunded
+                  </Text>
+                  <Text style={[styles.finVal, { color: SemanticColors.info }]}>
+                    -{formatInrFromPaise(b.refundAmountPaise)}
+                  </Text>
+                </View>
+              ) : null}
               <View style={styles.finLine}>
                 <Text style={styles.finNetLabel}>
                   {isSettled ? '3. Received by Owner Account' : '3. Owner Receives After 8h'}
@@ -166,20 +147,28 @@ export default function HostEarningsScreen() {
               ) : null}
               {b.holdReason ? <Text style={styles.holdReason}>{b.holdReason}</Text> : null}
 
-              {!isSettled ? (
+              {!isSettled && b.hostPayablePaise > 0 ? (
                 <Button
                   title={
                     b.status === 'checked_out'
-                      ? `Demo: Advance +8h → Credit Owner ${formatInrFromPaise(b.hostPayablePaise)}`
-                      : `Showcase: Fast-Forward Checkout + 8h → Credit Owner`
+                      ? `Release Payout (+8h) • ${formatInrFromPaise(b.hostPayablePaise)}`
+                      : `Complete Checkout + 8h Settlement • ${formatInrFromPaise(b.hostPayablePaise)}`
                   }
                   variant="gold"
                   size="sm"
                   onPress={() => {
-                    advanceDemoSettlementClock8h(b.id);
-                    setNotice(
-                      `8h hold complete! Admin deducted ${formatInrFromPaise(b.commissionPaise)} commission and credited ${formatInrFromPaise(b.hostPayablePaise)} to Owner Account for ${b.reference}.`
-                    );
+                    void confirmAction({
+                      title: 'Release Payout After 8h Hold',
+                      message: `Complete 8-hour escrow hold and credit ${formatInrFromPaise(b.hostPayablePaise)} for ${b.reference}?`,
+                      confirmText: 'Release Payout',
+                      tone: 'primary',
+                      onConfirm: () => {
+                        advanceSettlementClock8h(b.id);
+                        setNotice(
+                          `Escrow hold completed! Platform deducted ${formatInrFromPaise(b.commissionPaise)} commission and credited ${formatInrFromPaise(b.hostPayablePaise)} to Owner Account for ${b.reference}.`
+                        );
+                      },
+                    });
                   }}
                   style={{ marginTop: 10 }}
                 />
@@ -196,6 +185,12 @@ export default function HostEarningsScreen() {
             </Card>
           );
         })}
+
+        <SupportContactCard
+          role="host"
+          title="Escrow (+8h) & Payout Support"
+          compact
+        />
       </View>
     </ScreenWrapper>
   );
