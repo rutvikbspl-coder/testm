@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import * as Location from 'expo-location';
 import { ApartmentListing } from '../types/models';
 
 // Google Maps API is disabled (0 API keys required). Free OpenFreeMap + MapLibre vector maps + Photon/OSM geocoding are active.
@@ -182,6 +183,11 @@ export function buildMultiPinMapHtml(params: {
   .bnb-pin.selected::after {
     border-top-color: #FF385C;
   }
+  @keyframes bnbPulse {
+    0% { box-shadow: 0 0 0 2px rgba(29,91,191,0.45); }
+    70% { box-shadow: 0 0 0 14px rgba(29,91,191,0); }
+    100% { box-shadow: 0 0 0 2px rgba(29,91,191,0); }
+  }
   .user-pin-badge {
     display: inline-flex;
     align-items: center;
@@ -194,7 +200,7 @@ export function buildMultiPinMapHtml(params: {
     font-weight: 900;
     letter-spacing: 0.4px;
     border: 2px solid #ffffff;
-    box-shadow: 0 0 0 6px rgba(29,91,191,0.26);
+    animation: bnbPulse 2s infinite;
     transform: translate(-50%, -50%);
     white-space: nowrap;
   }
@@ -235,6 +241,18 @@ export function buildMultiPinMapHtml(params: {
 <script>
   const DATA = ${payload};
   let fallbackStarted = false;
+  window.__bnbUpdateUserLoc = null;
+
+  function handleIncomingHostMessage(raw) {
+    try {
+      const msg = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (msg && msg.type === 'BNB_UPDATE_USER_LOC' && typeof window.__bnbUpdateUserLoc === 'function') {
+        window.__bnbUpdateUserLoc(msg);
+      }
+    } catch (e) {}
+  }
+  window.addEventListener('message', (ev) => handleIncomingHostMessage(ev.data));
+  document.addEventListener('message', (ev) => handleIncomingHostMessage(ev.data));
 
   function notifySelect(apartmentId) {
     try {
@@ -277,6 +295,7 @@ export function buildMultiPinMapHtml(params: {
     streetTiles.addTo(map);
 
     const bounds = [];
+    let leafletUserMarker = null;
     if (DATA.userPoint) {
       bounds.push([DATA.userPoint.lat, DATA.userPoint.lng]);
       const userIcon = L.divIcon({
@@ -285,9 +304,9 @@ export function buildMultiPinMapHtml(params: {
         iconSize: [0, 0],
         iconAnchor: [0, 0]
       });
-      L.marker([DATA.userPoint.lat, DATA.userPoint.lng], { icon: userIcon, zIndexOffset: 500 })
+      leafletUserMarker = L.marker([DATA.userPoint.lat, DATA.userPoint.lng], { icon: userIcon, zIndexOffset: 500 })
         .addTo(map)
-        .bindPopup('<b>Your Location</b><br/>' + (DATA.userPoint.label || 'Current Point'));
+        .bindPopup('<b>Your Live Location</b><br/>' + (DATA.userPoint.label || 'Current Point'));
     }
 
     let selectedProp = DATA.properties.find(p => p.isSelected) || DATA.properties[0];
@@ -309,12 +328,42 @@ export function buildMultiPinMapHtml(params: {
       if (p.isSelected) selectedProp = p;
     });
 
+    let leafletRouteLine = null;
     if (DATA.userPoint && selectedProp) {
-      L.polyline(
+      leafletRouteLine = L.polyline(
         [[DATA.userPoint.lat, DATA.userPoint.lng], [selectedProp.lat, selectedProp.lng]],
         { color: '#FF385C', weight: 3, dashArray: '6, 8', opacity: 0.9 }
       ).addTo(map);
     }
+
+    window.__bnbUpdateUserLoc = function (msg) {
+      if (typeof msg.lat !== 'number' || typeof msg.lng !== 'number') return;
+      if (!leafletUserMarker) {
+        const userIcon = L.divIcon({
+          className: 'bnb-marker-wrap',
+          html: '<div class="user-pin-badge">YOU</div>',
+          iconSize: [0, 0],
+          iconAnchor: [0, 0]
+        });
+        leafletUserMarker = L.marker([msg.lat, msg.lng], { icon: userIcon, zIndexOffset: 500 }).addTo(map);
+      } else {
+        leafletUserMarker.setLatLng([msg.lat, msg.lng]);
+      }
+      leafletUserMarker.bindPopup('<b>Your Live Location</b><br/>' + (msg.label || 'Tracking live'));
+      if (selectedProp) {
+        if (!leafletRouteLine) {
+          leafletRouteLine = L.polyline(
+            [[msg.lat, msg.lng], [selectedProp.lat, selectedProp.lng]],
+            { color: '#FF385C', weight: 3, dashArray: '6, 8', opacity: 0.9 }
+          ).addTo(map);
+        } else {
+          leafletRouteLine.setLatLngs([[msg.lat, msg.lng], [selectedProp.lat, selectedProp.lng]]);
+        }
+      }
+      if (msg.follow) {
+        map.panTo([msg.lat, msg.lng], { animate: true });
+      }
+    };
 
     const fitFn = () => {
       if (bounds.length > 1) map.fitBounds(bounds, { padding: [46, 38], maxZoom: 13 });
@@ -369,19 +418,18 @@ export function buildMultiPinMapHtml(params: {
         clearTimeout(timeoutId);
 
         const coordsList = [];
+        let mlUserMarker = null;
+        let hasRouteSource = false;
 
-        if (DATA.userPoint && selectedProp) {
+        if (selectedProp) {
+          const initialRouteCoords = DATA.userPoint
+            ? [[DATA.userPoint.lng, DATA.userPoint.lat], [selectedProp.lng, selectedProp.lat]]
+            : [[selectedProp.lng, selectedProp.lat], [selectedProp.lng, selectedProp.lat]];
           map.addSource('route-line', {
             type: 'geojson',
             data: {
               type: 'Feature',
-              geometry: {
-                type: 'LineString',
-                coordinates: [
-                  [DATA.userPoint.lng, DATA.userPoint.lat],
-                  [selectedProp.lng, selectedProp.lat]
-                ]
-              }
+              geometry: { type: 'LineString', coordinates: initialRouteCoords }
             }
           });
           map.addLayer({
@@ -394,18 +442,44 @@ export function buildMultiPinMapHtml(params: {
               'line-dasharray': [2, 2]
             }
           });
+          hasRouteSource = true;
         }
+
+        const ensureMlUserMarker = (lat, lng, labelText) => {
+          if (!mlUserMarker) {
+            const uEl = document.createElement('div');
+            uEl.className = 'bnb-marker-wrap';
+            uEl.innerHTML = '<div class="user-pin-badge">YOU</div>';
+            mlUserMarker = new maplibregl.Marker({ element: uEl, anchor: 'center' })
+              .setLngLat([lng, lat])
+              .setPopup(new maplibregl.Popup({ offset: 14 }).setHTML('<b>Your Live Location</b><br/>' + (labelText || 'Tracking live')))
+              .addTo(map);
+          } else {
+            mlUserMarker.setLngLat([lng, lat]);
+          }
+        };
 
         if (DATA.userPoint) {
           coordsList.push([DATA.userPoint.lng, DATA.userPoint.lat]);
-          const uEl = document.createElement('div');
-          uEl.className = 'bnb-marker-wrap';
-          uEl.innerHTML = '<div class="user-pin-badge">YOU</div>';
-          new maplibregl.Marker({ element: uEl, anchor: 'center' })
-            .setLngLat([DATA.userPoint.lng, DATA.userPoint.lat])
-            .setPopup(new maplibregl.Popup({ offset: 14 }).setHTML('<b>Your Location</b><br/>' + (DATA.userPoint.label || 'Current Point')))
-            .addTo(map);
+          ensureMlUserMarker(DATA.userPoint.lat, DATA.userPoint.lng, DATA.userPoint.label);
         }
+
+        window.__bnbUpdateUserLoc = function (msg) {
+          if (typeof msg.lat !== 'number' || typeof msg.lng !== 'number') return;
+          ensureMlUserMarker(msg.lat, msg.lng, msg.label);
+          if (hasRouteSource && selectedProp && map.getSource('route-line')) {
+            map.getSource('route-line').setData({
+              type: 'Feature',
+              geometry: {
+                type: 'LineString',
+                coordinates: [[msg.lng, msg.lat], [selectedProp.lng, selectedProp.lat]]
+              }
+            });
+          }
+          if (msg.follow) {
+            map.easeTo({ center: [msg.lng, msg.lat], duration: 600 });
+          }
+        };
 
         DATA.properties.forEach((p) => {
           coordsList.push([p.lng, p.lat]);
@@ -622,31 +696,180 @@ export async function geocodeAddressQuery(query: string): Promise<GeoPoint | nul
   return null;
 }
 
-export function detectDeviceGeoPoint(): Promise<GeoPoint | null> {
-  return new Promise((resolve) => {
-    const nav = typeof navigator !== 'undefined' ? navigator : undefined;
-    if (nav && 'geolocation' in nav) {
+export async function reverseGeocodeGeoPoint(lat: number, lng: number): Promise<string> {
+  if (Platform.OS !== 'web') {
+    try {
+      const places = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
+      const first = places?.[0];
+      if (first) {
+        const label = [first.district || first.subregion || first.name, first.city || first.region]
+          .filter(Boolean)
+          .slice(0, 2)
+          .join(', ');
+        if (label) return label;
+      }
+    } catch {
+      // Fallback to Photon reverse below
+    }
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    const res = await fetch(
+      `https://photon.komoot.io/reverse?lon=${encodeURIComponent(lng)}&lat=${encodeURIComponent(lat)}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = (await res.json()) as {
+        features?: Array<{ properties?: { name?: string; city?: string; state?: string } }>;
+      };
+      const p = data?.features?.[0]?.properties;
+      const label = [p?.name, p?.city || p?.state].filter(Boolean).slice(0, 2).join(', ');
+      if (label) return label;
+    }
+  } catch {
+    // Graceful fallback label
+  }
+  return 'Your Live Location';
+}
+
+export async function ensureLocationPermission(): Promise<'granted' | 'denied'> {
+  if (Platform.OS === 'web') {
+    return typeof navigator !== 'undefined' && 'geolocation' in navigator ? 'granted' : 'denied';
+  }
+  const existing = await Location.getForegroundPermissionsAsync();
+  if (existing.status === 'granted') return 'granted';
+  const requested = await Location.requestForegroundPermissionsAsync();
+  return requested.status === 'granted' ? 'granted' : 'denied';
+}
+
+export async function detectDeviceGeoPoint(): Promise<GeoPoint | null> {
+  if (Platform.OS === 'web') {
+    return new Promise((resolve) => {
+      const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+      if (!nav || !('geolocation' in nav)) {
+        resolve(null);
+        return;
+      }
       nav.geolocation.getCurrentPosition(
-        (pos) => {
+        async (pos) => {
+          const label = await reverseGeocodeGeoPoint(pos.coords.latitude, pos.coords.longitude);
           resolve({
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
-            label: 'Your Current Location',
+            label,
           });
         },
-        () => {
-          resolve(null);
-        },
-        { enableHighAccuracy: false, timeout: 5000, maximumAge: 60000 }
+        () => resolve(null),
+        { enableHighAccuracy: true, timeout: 7000, maximumAge: 15000 }
       );
-      return;
+    });
+  }
+
+  const perm = await ensureLocationPermission();
+  if (perm !== 'granted') return null;
+
+  try {
+    const pos = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+    });
+    const label = await reverseGeocodeGeoPoint(pos.coords.latitude, pos.coords.longitude);
+    return { lat: pos.coords.latitude, lng: pos.coords.longitude, label };
+  } catch {
+    try {
+      const last = await Location.getLastKnownPositionAsync();
+      if (last) {
+        const label = await reverseGeocodeGeoPoint(last.coords.latitude, last.coords.longitude);
+        return { lat: last.coords.latitude, lng: last.coords.longitude, label };
+      }
+    } catch {
+      // Ignore
     }
-    if (Platform.OS !== 'web') {
-      resolve(null);
-      return;
+    return null;
+  }
+}
+
+export async function startLiveLocationTracking(params: {
+  onLocation: (pt: GeoPoint) => void;
+  onDenied?: () => void;
+  onError?: (err: string) => void;
+}): Promise<() => void> {
+  let stopped = false;
+  let lastGeocoded: { lat: number; lng: number; label: string } | null = null;
+
+  const handleCoords = async (lat: number, lng: number) => {
+    if (stopped) return;
+    const movedMeters = lastGeocoded
+      ? calculateDistanceKm(lastGeocoded.lat, lastGeocoded.lng, lat, lng) * 1000
+      : Number.MAX_SAFE_INTEGER;
+    let label = lastGeocoded?.label || 'Your Live Location';
+    if (!lastGeocoded || movedMeters >= 200) {
+      label = await reverseGeocodeGeoPoint(lat, lng);
+      lastGeocoded = { lat, lng, label };
     }
-    resolve(null);
-  });
+    if (!stopped) {
+      params.onLocation({ lat, lng, label });
+    }
+  };
+
+  if (Platform.OS === 'web') {
+    const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+    if (!nav || !('geolocation' in nav)) {
+      params.onDenied?.();
+      return () => {
+        stopped = true;
+      };
+    }
+    const watchId = nav.geolocation.watchPosition(
+      (pos) => {
+        void handleCoords(pos.coords.latitude, pos.coords.longitude);
+      },
+      (err) => {
+        if (err.code === 1) params.onDenied?.();
+        else params.onError?.(err.message || 'Unable to track browser location');
+      },
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+    );
+    return () => {
+      stopped = true;
+      nav.geolocation.clearWatch(watchId);
+    };
+  }
+
+  const perm = await ensureLocationPermission();
+  if (perm !== 'granted') {
+    params.onDenied?.();
+    return () => {
+      stopped = true;
+    };
+  }
+
+  try {
+    const initial = await Location.getLastKnownPositionAsync();
+    if (initial && !stopped) {
+      void handleCoords(initial.coords.latitude, initial.coords.longitude);
+    }
+  } catch {
+    // Wait for watch stream
+  }
+
+  const sub = await Location.watchPositionAsync(
+    {
+      accuracy: Location.Accuracy.High,
+      timeInterval: 4000,
+      distanceInterval: 10,
+    },
+    (pos) => {
+      void handleCoords(pos.coords.latitude, pos.coords.longitude);
+    }
+  );
+
+  return () => {
+    stopped = true;
+    sub.remove();
+  };
 }
 
 export function buildGoogleMapsSearchUrl(apt: Pick<ApartmentListing, 'address' | 'neighborhood' | 'city' | 'mapCoords'>): string {

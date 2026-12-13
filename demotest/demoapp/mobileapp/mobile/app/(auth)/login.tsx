@@ -37,13 +37,14 @@ export default function AuthLoginAndSignupScreen() {
   );
 
   // Sign In states
+  const isDevQuickFill = typeof __DEV__ !== 'undefined' && __DEV__;
   const [signInMethod, setSignInMethod] = useState<'otp' | 'admin'>('otp');
-  const [email, setEmail] = useState('makrutvik303@gmail.com');
+  const [email, setEmail] = useState(isDevQuickFill ? 'makrutvik303@gmail.com' : '');
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'email' | 'otp'>('email');
   const [secondsLeft, setSecondsLeft] = useState(45);
-  const [adminEmail, setAdminEmail] = useState('makrutvik303@gmail.com');
-  const [adminPassword, setAdminPassword] = useState('RoamverlyAdminReadOnly!2026');
+  const [adminEmail, setAdminEmail] = useState(isDevQuickFill ? 'makrutvik303@gmail.com' : '');
+  const [adminPassword, setAdminPassword] = useState(isDevQuickFill ? 'RoamverlyAdminReadOnly!2026' : '');
 
   // Sign Up & KYC states
   const [signupRole, setSignupRole] = useState<'guest' | 'host'>('guest');
@@ -397,6 +398,7 @@ export default function AuthLoginAndSignupScreen() {
                   <Text style={styles.sub}>
                     Sign in with a 6-digit verification code sent to your email address.
                   </Text>
+                  {isDevQuickFill ? (
                   <View style={styles.quickDbRow}>
                     <Text style={styles.quickDbLabel}>Select Account by Role:</Text>
                     <View style={styles.subTabs}>
@@ -436,6 +438,7 @@ export default function AuthLoginAndSignupScreen() {
                       })}
                     </View>
                   </View>
+                  ) : null}
                   <InputField
                     label="Email Address"
                     value={email}

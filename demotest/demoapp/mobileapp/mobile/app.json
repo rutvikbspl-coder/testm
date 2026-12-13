@@ -11,7 +11,9 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.roamverly.app",
+      "buildNumber": "1",
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
         "NSLocationWhenInUseUsageDescription": "Bistro & Bed uses your location to show distance to nearby listed stays.",
         "NSCameraUsageDescription": "Bistro & Bed uses camera access to capture KYC and property photos.",
         "NSPhotoLibraryUsageDescription": "Bistro & Bed accesses your photos to upload avatars, stay photos, and ID documents."
@@ -26,7 +28,6 @@
         "POST_NOTIFICATIONS",
         "VIBRATE",
         "CAMERA",
-        "READ_MEDIA_IMAGES",
         "INTERNET"
       ],
       "adaptiveIcon": {
@@ -45,6 +46,20 @@
       "expo-router",
       "expo-image",
       "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Bistro & Bed uses your live location to track nearby stays and show real-time distances on the map."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Bistro & Bed accesses your selected photos to upload profile avatars, stay images, and identity documents.",
+          "cameraPermission": "Bistro & Bed uses the camera to capture identity proof and property photos.",
+          "microphonePermission": false
+        }
+      ],
       [
         "expo-notifications",
         {

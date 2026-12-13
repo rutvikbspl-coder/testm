@@ -15,12 +15,24 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_APP_MODE": "live",
+        "EXPO_PUBLIC_API_URL": "https://bistro-bed-api.onrender.com/api/v1",
+        "EXPO_PUBLIC_SOCKET_URL": "https://bistro-bed-api.onrender.com",
+        "EXPO_PUBLIC_RAZORPAY_KEY_ID": "rzp_test_S1IoKwDjSAj21I"
       }
     },
     "production": {
       "autoIncrement": true,
       "android": {
         "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_APP_MODE": "live",
+        "EXPO_PUBLIC_API_URL": "https://bistro-bed-api.onrender.com/api/v1",
+        "EXPO_PUBLIC_SOCKET_URL": "https://bistro-bed-api.onrender.com",
+        "EXPO_PUBLIC_RAZORPAY_KEY_ID": "rzp_test_S1IoKwDjSAj21I"
       }
     }
   },

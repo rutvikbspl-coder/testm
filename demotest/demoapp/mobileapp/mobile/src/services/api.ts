@@ -31,7 +31,7 @@ export function resolveLocalDevUrl(rawUrl: string): string {
 }
 
 const API_BASE_URL = resolveLocalDevUrl(
-  process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000/api/v1'
+  process.env.EXPO_PUBLIC_API_URL || 'https://bistro-bed-api.onrender.com/api/v1'
 );
 export const PUBLIC_WEB_BASE_URL = API_BASE_URL.replace(/\/api\/v1\/?$/i, '');
 const ACCESS_TOKEN_KEY = 'roamverly_access_token';
@@ -62,7 +62,7 @@ async function deleteStoredItem(key: string): Promise<void> {
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 10000,
+  timeout: 35000,
 });
 
 apiClient.interceptors.request.use(async (config) => {

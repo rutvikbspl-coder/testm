@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Linking,
   Platform,
@@ -50,6 +50,9 @@ export function PropertyMapView({
   onSelectReferencePoint,
   onDetectGps,
   detectingGps,
+  liveTracking = false,
+  onToggleLiveTracking,
+  locationDenied = false,
   compact = false,
 }: {
   items: ApartmentWithDistance[];
@@ -60,11 +63,17 @@ export function PropertyMapView({
   onSelectReferencePoint?: (pt: GeoPoint) => void;
   onDetectGps?: () => void;
   detectingGps?: boolean;
+  liveTracking?: boolean;
+  onToggleLiveTracking?: () => void;
+  locationDenied?: boolean;
   compact?: boolean;
 }) {
   const [mapTab, setMapTab] = useState<MapTab>('street_vector');
   const [mapQuery, setMapQuery] = useState('');
   const [liveGeoSuggestions, setLiveGeoSuggestions] = useState<GeoPoint[]>([]);
+  const iframeRef = useRef<any>(null);
+  const webViewRef = useRef<any>(null);
+  const initialUserPointRef = useRef<GeoPoint | null | undefined>(referencePoint);
 
   useEffect(() => {
     const clean = mapQuery.trim();
@@ -137,10 +146,9 @@ export function PropertyMapView({
 
   const mapStyleTheme: FreeMapTheme = mapTab === 'street_light' ? 'positron' : 'liberty';
 
-  const multiPinHtml = useMemo(() => {
-    if (!activeApt) return '';
-    return buildMultiPinMapHtml({
-      properties: sortedByNearest.map(({ apartment: apt, distanceKm }) => ({
+  const stableMapProps = useMemo(
+    () =>
+      items.map(({ apartment: apt, distanceKm }) => ({
         id: apt.id,
         title: apt.title,
         city: apt.city,
@@ -149,12 +157,48 @@ export function PropertyMapView({
         lat: apt.mapCoords.lat,
         lng: apt.mapCoords.lng,
         distanceLabel: typeof distanceKm === 'number' ? formatDistanceKm(distanceKm) : undefined,
-        isSelected: apt.id === activeApt.id,
+        isSelected: apt.id === activeApt?.id,
       })),
-      userPoint: referencePoint,
+    [items.map((i) => i.apartment.id).join(','), activeApt?.id]
+  );
+
+  const pushLiveLocationToMap = (pt: GeoPoint | null | undefined, follow: boolean) => {
+    if (!pt) return;
+    const msg = {
+      type: 'BNB_UPDATE_USER_LOC',
+      lat: pt.lat,
+      lng: pt.lng,
+      label: pt.label,
+      follow,
+    };
+    if (Platform.OS === 'web') {
+      try {
+        iframeRef.current?.contentWindow?.postMessage(msg, '*');
+      } catch {
+        // Ignore until iframe loads
+      }
+    } else if (webViewRef.current?.postMessage) {
+      try {
+        webViewRef.current.postMessage(JSON.stringify(msg));
+      } catch {
+        // Ignore until WebView loads
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (mapTab === 'radar') return;
+    pushLiveLocationToMap(referencePoint, Boolean(liveTracking || referencePoint));
+  }, [referencePoint?.lat, referencePoint?.lng, referencePoint?.label, liveTracking, mapTab]);
+
+  const multiPinHtml = useMemo(() => {
+    if (!activeApt) return '';
+    return buildMultiPinMapHtml({
+      properties: stableMapProps,
+      userPoint: initialUserPointRef.current ?? referencePoint,
       mapStyle: mapStyleTheme,
     });
-  }, [sortedByNearest, activeApt, referencePoint, mapStyleTheme]);
+  }, [stableMapProps, activeApt?.id, mapStyleTheme]);
 
   if (!activeApt) return null;
 
@@ -178,20 +222,74 @@ export function PropertyMapView({
           <View style={{ flex: 1 }}>
             <Text style={styles.mapTitle}>Map &amp; Nearest Listed Stays</Text>
             <Text style={styles.mapSub} numberOfLines={1}>
-              {referencePoint
+              {liveTracking
+                ? `Live Tracking ON • ${referencePoint?.label || 'Updating GPS...'}`
+                : referencePoint
                 ? `Measuring from: ${referencePoint.label}`
                 : `Centered on ${activeApt.address || `${activeApt.neighborhood}, ${activeApt.city}`}`}
             </Text>
           </View>
-          {onDetectGps ? (
-            <TouchableOpacity onPress={onDetectGps} style={styles.gpsBtn} disabled={detectingGps}>
-              <Ionicons name="locate" size={14} color={BrandColors.deepNavy} />
-              <Text style={styles.gpsBtnText}>
-                {detectingGps ? 'Locating...' : 'My GPS'}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {onToggleLiveTracking ? (
+              <TouchableOpacity
+                onPress={onToggleLiveTracking}
+                style={[
+                  styles.gpsBtn,
+                  liveTracking && {
+                    backgroundColor: SemanticColors.successSoft,
+                    borderColor: SemanticColors.success,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={liveTracking ? 'radio' : 'navigate-circle-outline'}
+                  size={14}
+                  color={liveTracking ? SemanticColors.success : BrandColors.deepNavy}
+                />
+                <Text
+                  style={[
+                    styles.gpsBtnText,
+                    liveTracking && { color: SemanticColors.success },
+                  ]}
+                >
+                  {liveTracking ? 'Live ON' : 'Track Me'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+            {onDetectGps ? (
+              <TouchableOpacity onPress={onDetectGps} style={styles.gpsBtn} disabled={detectingGps}>
+                <Ionicons name="locate" size={14} color={BrandColors.deepNavy} />
+                <Text style={styles.gpsBtnText}>
+                  {detectingGps ? 'Locating...' : 'My GPS'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+
+        {locationDenied ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              backgroundColor: SemanticColors.warningSoft,
+              borderRadius: Radii.md,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+            }}
+          >
+            <Text style={{ flex: 1, fontSize: 11, color: BrandColors.deepNavy, fontWeight: '600' }}>
+              Location permission is disabled. Enable GPS in Settings to track live distance.
+            </Text>
+            <TouchableOpacity onPress={() => Linking.openSettings?.()}>
+              <Text style={{ fontSize: 11, fontWeight: '800', color: BrandColors.warmGoldDark }}>
+                Settings
               </Text>
             </TouchableOpacity>
-          ) : null}
-        </View>
+          </View>
+        ) : null}
 
         {!compact && onSelectReferencePoint ? (
           <View style={styles.mapSearchBox}>
@@ -322,8 +420,11 @@ export function PropertyMapView({
           <View style={styles.iframeWrap}>
             {Platform.OS === 'web' ? (
               React.createElement('iframe', {
+                ref: iframeRef,
                 srcDoc: multiPinHtml,
                 title: 'Bistro & Bed Interactive Property Map',
+                onLoad: () =>
+                  setTimeout(() => pushLiveLocationToMap(referencePoint, Boolean(liveTracking)), 450),
                 style: {
                   border: 0,
                   width: '100%',
@@ -334,6 +435,7 @@ export function PropertyMapView({
               })
             ) : NativeWebView ? (
               <NativeWebView
+                ref={webViewRef}
                 source={{ html: multiPinHtml, baseUrl: 'https://roamverly.app' }}
                 style={{ width: '100%', height: 275, backgroundColor: '#E8EEF5' }}
                 originWhitelist={['*']}
@@ -341,6 +443,9 @@ export function PropertyMapView({
                 domStorageEnabled
                 mixedContentMode="always"
                 nestedScrollEnabled
+                onLoadEnd={() =>
+                  setTimeout(() => pushLiveLocationToMap(referencePoint, Boolean(liveTracking)), 450)
+                }
                 onMessage={handleNativeWebMessage}
               />
             ) : null}

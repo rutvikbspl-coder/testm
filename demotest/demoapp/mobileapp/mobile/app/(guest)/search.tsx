@@ -34,6 +34,7 @@ import {
   inferCoordinatesFromAddress,
   searchLiveLocationSuggestions,
   searchLocationSuggestions,
+  startLiveLocationTracking,
 } from '../../src/utils/location';
 import {
   getProGuestApartmentIds,
@@ -78,6 +79,8 @@ export default function GuestSearchScreen() {
   const [selectedMapAptId, setSelectedMapAptId] = useState<string | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [detectingGps, setDetectingGps] = useState(false);
+  const [liveTracking, setLiveTracking] = useState(false);
+  const [locationDenied, setLocationDenied] = useState(false);
   const [referencePoint, setReferencePoint] = useState<GeoPoint>(() => {
     const inferred = inferCoordinatesFromAddress(undefined, undefined, currentUser?.city || 'Bengaluru');
     return { lat: inferred.lat, lng: inferred.lng, label: inferred.label };
@@ -123,13 +126,43 @@ export default function GuestSearchScreen() {
     };
   }, [debouncedQuery]);
 
+  useEffect(() => {
+    if (!liveTracking) return;
+    let stopTracking: (() => void) | undefined;
+    let cancelled = false;
+
+    void startLiveLocationTracking({
+      onLocation: (pt) => {
+        if (cancelled) return;
+        setLocationDenied(false);
+        setReferencePoint(pt);
+        setSortBy('nearest');
+      },
+      onDenied: () => {
+        if (cancelled) return;
+        setLocationDenied(true);
+        setLiveTracking(false);
+      },
+    }).then((stop) => {
+      if (cancelled) stop();
+      else stopTracking = stop;
+    });
+
+    return () => {
+      cancelled = true;
+      stopTracking?.();
+    };
+  }, [liveTracking]);
+
   const handleDetectGps = async () => {
     setDetectingGps(true);
     setIsSearching(true);
     const gps = await detectDeviceGeoPoint();
     if (gps) {
+      setLocationDenied(false);
       setReferencePoint(gps);
     } else {
+      setLocationDenied(true);
       const inferred = inferCoordinatesFromAddress(undefined, undefined, currentUser?.city || 'Bengaluru');
       setReferencePoint({ lat: inferred.lat, lng: inferred.lng, label: inferred.label });
     }
@@ -605,11 +638,18 @@ export default function GuestSearchScreen() {
               }
               referencePoint={referencePoint}
               onSelectReferencePoint={(pt) => {
+                setLiveTracking(false);
                 setReferencePoint(pt);
                 setSortBy('nearest');
               }}
               onDetectGps={handleDetectGps}
               detectingGps={detectingGps}
+              liveTracking={liveTracking}
+              onToggleLiveTracking={() => {
+                setLocationDenied(false);
+                setLiveTracking((v) => !v);
+              }}
+              locationDenied={locationDenied}
             />
             {selectedMapItem ? (
               <ApartmentCard

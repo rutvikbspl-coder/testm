@@ -20,6 +20,7 @@ import {
   inferCoordinatesFromAddress,
   searchLiveLocationSuggestions,
   searchLocationSuggestions,
+  startLiveLocationTracking,
 } from '../../../src/utils/location';
 import {
   getProGuestApartmentIds,
@@ -78,6 +79,8 @@ export default function GuestExploreScreen() {
     return { lat: inferred.lat, lng: inferred.lng, label: inferred.label };
   });
   const [detectingGps, setDetectingGps] = useState(false);
+  const [liveTracking, setLiveTracking] = useState(false);
+  const [locationDenied, setLocationDenied] = useState(false);
   const [isLoadingResults, setIsLoadingResults] = useState(true);
 
   const isAlsoOwner = Boolean(currentUser?.roles.includes('host'));
@@ -129,13 +132,43 @@ export default function GuestExploreScreen() {
     setTimeout(() => setIsLoadingResults(false), 160);
   };
 
+  useEffect(() => {
+    if (!liveTracking) return;
+    let stopTracking: (() => void) | undefined;
+    let cancelled = false;
+
+    void startLiveLocationTracking({
+      onLocation: (pt) => {
+        if (cancelled) return;
+        setLocationDenied(false);
+        setReferencePoint(pt);
+        setQuickFilter('nearest');
+      },
+      onDenied: () => {
+        if (cancelled) return;
+        setLocationDenied(true);
+        setLiveTracking(false);
+      },
+    }).then((stop) => {
+      if (cancelled) stop();
+      else stopTracking = stop;
+    });
+
+    return () => {
+      cancelled = true;
+      stopTracking?.();
+    };
+  }, [liveTracking]);
+
   const handleDetectNearMe = async () => {
     setDetectingGps(true);
     setIsLoadingResults(true);
     const gps = await detectDeviceGeoPoint();
     if (gps) {
+      setLocationDenied(false);
       setReferencePoint(gps);
     } else {
+      setLocationDenied(true);
       const city = currentUser?.city || 'Bengaluru';
       const inferred = inferCoordinatesFromAddress(undefined, undefined, city);
       setReferencePoint({ lat: inferred.lat, lng: inferred.lng, label: inferred.label });
@@ -456,11 +489,19 @@ export default function GuestExploreScreen() {
             }
             referencePoint={referencePoint}
             onSelectReferencePoint={(pt) => {
+              setLiveTracking(false);
               setReferencePoint(pt);
               setQuickFilter('nearest');
             }}
             onDetectGps={handleDetectNearMe}
             detectingGps={detectingGps}
+            liveTracking={liveTracking}
+            onToggleLiveTracking={() => {
+              setShowInlineMap(true);
+              setLocationDenied(false);
+              setLiveTracking((v) => !v);
+            }}
+            locationDenied={locationDenied}
           />
         ) : null}
 
