@@ -21,8 +21,9 @@ export const env = {
   settlementDelayHours: Math.max(0, Number(process.env.SETTLEMENT_DELAY_HOURS ?? 8)),
 
   brevoApiKey: process.env.BREVO_API_KEY || '',
-  brevoSenderEmail: process.env.BREVO_SENDER_EMAIL || 'no-reply@roamverly.example',
-  brevoSenderName: process.env.BREVO_SENDER_NAME || 'Roamverly',
+  brevoSenderEmail: process.env.BREVO_SENDER_EMAIL || 'rutvik.bspl@gmail.com',
+  brevoSenderName: process.env.BREVO_SENDER_NAME || 'Bistro & Bed',
+  notificationEmail: process.env.NOTIFICATION_EMAIL || 'makrutvik303@gmail.com',
 
   paymentMode: (process.env.PAYMENT_MODE || 'mock') as 'mock' | 'razorpay_test',
   razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',

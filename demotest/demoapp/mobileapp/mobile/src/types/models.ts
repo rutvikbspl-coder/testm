@@ -86,6 +86,8 @@ export interface HostProfile {
   payoutReady: boolean;
   panNumber?: string;
   aadhaarLast4?: string;
+  aadhaarDocName?: string;
+  aadhaarDocUrl?: string;
   propertyDocName?: string;
   propertyDocUrl?: string;
   gstin?: string;
@@ -190,9 +192,18 @@ export interface BookingRecord {
   guestEmail: string;
   guestPhone: string;
   guestCity?: string;
+  guestAvatarUrl?: string;
   guestKyc?: KycVerificationInfo;
   hostId: string;
   hostName: string;
+  hostBusinessName?: string;
+  hostAvatarUrl?: string;
+  hostKyc?: KycVerificationInfo;
+  hostPanNumber?: string;
+  hostAadhaarLast4?: string;
+  hostAadhaarDocUrl?: string;
+  hostPropertyDocName?: string;
+  hostPropertyDocUrl?: string;
   checkInDate: string; // YYYY-MM-DD
   checkOutDate: string; // YYYY-MM-DD (exclusive)
   nights: number;
@@ -240,8 +251,12 @@ export interface PaymentTransaction {
   bookingReference: string;
   guestId: string;
   guestName: string;
+  guestEmail?: string;
+  guestKyc?: KycVerificationInfo;
   hostId: string;
   hostName: string;
+  hostEmail?: string;
+  hostKyc?: KycVerificationInfo;
   method: 'UPI' | 'Card' | 'NetBanking' | 'Offline';
   status: PaymentStatus;
   grossAmountPaise: number;
@@ -308,8 +323,12 @@ export interface ConversationThread {
   apartmentTitle: string;
   guestId: string;
   guestName: string;
+  guestEmail?: string;
+  guestKyc?: KycVerificationInfo;
   hostId: string;
   hostName: string;
+  hostEmail?: string;
+  hostKyc?: KycVerificationInfo;
   unreadForGuest: number;
   unreadForHost: number;
   lastMessageAt: string;

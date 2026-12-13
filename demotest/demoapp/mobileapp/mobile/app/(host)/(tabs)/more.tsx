@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SupportContactCard } from '../../../src/components/SupportContactCard';
+import { IdentityProofCard } from '../../../src/components/IdentityProofCard';
 import { pickAndUploadImage } from '../../../src/utils/cloudinary';
 import {
   AppHeader,
@@ -35,6 +36,7 @@ export default function HostMoreScreen() {
     showToast,
   } = useAppState();
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingDoc, setUploadingDoc] = useState<'id' | 'property' | null>(null);
 
   const hostId = currentUser?.hostProfile?.id || 'host_01';
   const unreadChats = conversations
@@ -181,6 +183,85 @@ export default function HostMoreScreen() {
             </View>
           ) : null}
         </Card>
+
+        <IdentityProofCard
+          title="Owner Identity & Property Proof"
+          subtitle="Verified ID & Ownership document visible to booked guests and Admin."
+          personName={currentUser?.name}
+          avatarUrl={currentUser?.avatarUrl}
+          kyc={currentUser?.kycVerification}
+          panNumber={currentUser?.hostProfile?.panNumber}
+          aadhaarLast4={currentUser?.hostProfile?.aadhaarLast4}
+          aadhaarDocUrl={currentUser?.hostProfile?.aadhaarDocUrl}
+          aadhaarDocName={currentUser?.hostProfile?.aadhaarDocName}
+          propertyDocUrl={currentUser?.hostProfile?.propertyDocUrl}
+          propertyDocName={currentUser?.hostProfile?.propertyDocName}
+          gstin={currentUser?.hostProfile?.gstin}
+        />
+
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Button
+            title={uploadingDoc === 'id' ? 'Uploading ID...' : 'Update ID Proof Photo'}
+            variant="outline"
+            size="sm"
+            icon="id-card-outline"
+            loading={uploadingDoc === 'id'}
+            style={{ flex: 1 }}
+            onPress={async () => {
+              setUploadingDoc('id');
+              try {
+                const uploaded = await pickAndUploadImage({ folder: 'roamverly/kyc', appMode });
+                if (uploaded) {
+                  updateProfile({
+                    kycVerification: {
+                      idType: currentUser?.kycVerification?.idType || 'Aadhaar',
+                      idNumberMasked:
+                        currentUser?.kycVerification?.idNumberMasked ||
+                        (currentUser?.hostProfile?.aadhaarLast4
+                          ? `XXXX-XXXX-${currentUser.hostProfile.aadhaarLast4}`
+                          : 'XXXX-XXXX-0000'),
+                      documentFileName: uploaded.fileName,
+                      documentUrl: uploaded.url,
+                      selfieVerified: true,
+                      status: 'verified',
+                      verifiedAt: new Date().toISOString(),
+                    },
+                  });
+                  updateHostProfile({
+                    aadhaarDocName: uploaded.fileName,
+                    aadhaarDocUrl: uploaded.url,
+                  });
+                  setNotice('Owner ID proof photo updated.');
+                }
+              } finally {
+                setUploadingDoc(null);
+              }
+            }}
+          />
+          <Button
+            title={uploadingDoc === 'property' ? 'Uploading Doc...' : 'Update Property Proof'}
+            variant="outline"
+            size="sm"
+            icon="document-attach-outline"
+            loading={uploadingDoc === 'property'}
+            style={{ flex: 1 }}
+            onPress={async () => {
+              setUploadingDoc('property');
+              try {
+                const uploaded = await pickAndUploadImage({ folder: 'roamverly/host-docs', appMode });
+                if (uploaded) {
+                  updateHostProfile({
+                    propertyDocName: uploaded.fileName,
+                    propertyDocUrl: uploaded.url,
+                  });
+                  setNotice('Property ownership proof photo updated.');
+                }
+              } finally {
+                setUploadingDoc(null);
+              }
+            }}
+          />
+        </View>
 
         <Card style={styles.menuCard}>
           <TouchableOpacity onPress={() => router.push('/(host)/profile')} style={styles.menuRow}>

@@ -28,10 +28,65 @@ export async function seedDatabase() {
       $setOnInsert: {
         email: env.provisionedAdminEmail,
         passwordHash: adminHash,
-        name: 'Roamverly Finance Viewer',
+        name: 'Bistro & Bed Admin',
         city: 'Bengaluru',
-        roles: ['admin'],
-        isDemo: true,
+        roles: ['guest', 'host', 'admin'],
+        isDemo: false,
+      },
+    },
+    { upsert: true, new: true }
+  );
+
+  // Ensure makrutvik303@gmail.com has unified Guest, Owner & Admin access + verified KYC & HostProfile
+  const primaryUser = await UserModel.findOneAndUpdate(
+    { email: 'makrutvik303@gmail.com' },
+    {
+      $set: {
+        email: 'makrutvik303@gmail.com',
+        passwordHash: adminHash,
+        status: 'active',
+        roles: ['guest', 'host', 'admin'],
+      },
+      $setOnInsert: {
+        name: 'Rutvik Ma',
+        phone: '+91 98450 30303',
+        city: 'Bengaluru',
+        isDemo: false,
+        kycVerification: {
+          idType: 'Aadhaar',
+          idNumberMasked: 'XXXX-XXXX-3030',
+          documentFileName: 'Aadhaar_Rutvik.jpg',
+          selfieVerified: true,
+          status: 'verified',
+          verifiedAt: new Date(),
+        },
+      },
+    },
+    { upsert: true, new: true }
+  );
+
+  await HostProfileModel.findOneAndUpdate(
+    { userId: primaryUser._id },
+    {
+      $setOnInsert: {
+        userId: primaryUser._id,
+        businessName: 'Bistro & Bed Flagship Residences',
+        bio: 'Verified flagship hospitality partner across Bengaluru & Mumbai.',
+        address: '12th Main Road, Indiranagar, Bengaluru 560038',
+        contactPhone: '+91 98450 30303',
+        verificationStatus: 'verified',
+        routeAccountId: 'acc_route_rutvik_3030',
+        payoutBankLabel: 'HDFC Bank •••• 3030',
+        payoutReady: true,
+        panNumber: 'AAAPR3030K',
+        aadhaarLast4: '3030',
+        propertyDocName: 'Flagship_Property_Deed.pdf',
+        ifscCode: 'HDFC0001234',
+        accountNumberMasked: '•••• 3030',
+        rating: 4.95,
+        reviewCount: 24,
+        responseRate: 99,
+        joinedYear: 2026,
       },
     },
     { upsert: true, new: true }

@@ -15,9 +15,10 @@ import {
   SectionHeader,
 } from './UI';
 import { ApartmentCard } from './ApartmentCard';
+import { IdentityProofCard } from './IdentityProofCard';
 import { useAppState } from '../store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../theme/tokens';
-import type { ApartmentListing } from '../types/models';
+import type { ApartmentListing, KycVerificationInfo } from '../types/models';
 import { isProOwnerRating } from '../utils/loyalty';
 
 export function HostProfileView({
@@ -50,6 +51,14 @@ export function HostProfileView({
     reviewCount?: number;
     responseRate?: number;
     joinedYear?: number;
+    kycVerification?: KycVerificationInfo;
+    panNumber?: string;
+    aadhaarLast4?: string;
+    aadhaarDocName?: string;
+    aadhaarDocUrl?: string;
+    propertyDocName?: string;
+    propertyDocUrl?: string;
+    gstin?: string;
     apartments?: ApartmentListing[];
     reviews?: Array<Record<string, any>>;
   } | null>(null);
@@ -72,6 +81,14 @@ export function HostProfileView({
           reviewCount: hp.reviewCount,
           responseRate: hp.responseRate,
           joinedYear: hp.joinedYear,
+          kycVerification: hp.userId?.kycVerification,
+          panNumber: hp.panNumber,
+          aadhaarLast4: hp.aadhaarLast4,
+          aadhaarDocName: hp.aadhaarDocName,
+          aadhaarDocUrl: hp.aadhaarDocUrl,
+          propertyDocName: hp.propertyDocName,
+          propertyDocUrl: hp.propertyDocUrl,
+          gstin: hp.gstin,
           apartments: Array.isArray(res.data?.apartments)
             ? res.data.apartments.map((a: Record<string, any>) => ({
                 id: String(a._id),
@@ -295,6 +312,45 @@ export function HostProfileView({
             </View>
           </View>
         </Card>
+
+        <IdentityProofCard
+          title="Verified Owner Identity & Property Proof"
+          subtitle="Verified government ID and ownership documentation on file."
+          personName={hostName}
+          avatarUrl={isMyHostProfile ? currentUser?.avatarUrl : liveHostData?.avatarUrl}
+          kyc={
+            liveHostData?.kycVerification ||
+            (isMyHostProfile ? currentUser?.kycVerification : undefined)
+          }
+          panNumber={
+            liveHostData?.panNumber ||
+            (isMyHostProfile ? currentUser?.hostProfile?.panNumber : undefined)
+          }
+          aadhaarLast4={
+            liveHostData?.aadhaarLast4 ||
+            (isMyHostProfile ? currentUser?.hostProfile?.aadhaarLast4 : undefined)
+          }
+          aadhaarDocUrl={
+            liveHostData?.aadhaarDocUrl ||
+            (isMyHostProfile ? currentUser?.hostProfile?.aadhaarDocUrl : undefined)
+          }
+          aadhaarDocName={
+            liveHostData?.aadhaarDocName ||
+            (isMyHostProfile ? currentUser?.hostProfile?.aadhaarDocName : undefined)
+          }
+          propertyDocUrl={
+            liveHostData?.propertyDocUrl ||
+            (isMyHostProfile ? currentUser?.hostProfile?.propertyDocUrl : undefined)
+          }
+          propertyDocName={
+            liveHostData?.propertyDocName ||
+            (isMyHostProfile ? currentUser?.hostProfile?.propertyDocName : undefined)
+          }
+          gstin={
+            liveHostData?.gstin ||
+            (isMyHostProfile ? currentUser?.hostProfile?.gstin : undefined)
+          }
+        />
 
         <Card style={styles.bioCard}>
           <Text style={styles.sectionHeading}>About {hostName}</Text>

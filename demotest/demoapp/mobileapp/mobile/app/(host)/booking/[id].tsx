@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StayDateRangePicker } from '../../../src/components/StayDateRangePicker';
 import { SupportContactCard } from '../../../src/components/SupportContactCard';
+import { IdentityProofCard } from '../../../src/components/IdentityProofCard';
 import {
   AppHeader,
   Badge,
@@ -331,6 +332,14 @@ export default function HostBookingDetailScreen() {
           {showGuestVerify ? (
             <View style={styles.verifyBody}>
               <Divider />
+              <IdentityProofCard
+                title="Guest Identity Proof"
+                subtitle={`${booking.guestName} • Verified for this booking`}
+                personName={booking.guestName}
+                avatarUrl={booking.guestAvatarUrl}
+                kyc={guestKyc}
+                compact
+              />
               <View style={styles.verifyGrid}>
                 <View style={styles.verifyPill}>
                   <Ionicons name="checkmark-circle" size={14} color={SemanticColors.success} />

@@ -11,6 +11,7 @@ import {
   ScreenWrapper,
 } from '../../../src/components/UI';
 import { ListingImage } from '../../../src/components/ListingImage';
+import { IdentityProofCard } from '../../../src/components/IdentityProofCard';
 import { roamverlyApi } from '../../../src/services/api';
 import { useAppState } from '../../../src/store/AppStateContext';
 import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../../../src/theme/tokens';
@@ -78,7 +79,12 @@ export default function AdminHostProfileDetailScreen() {
           routeAccountId: hp.routeAccountId || '',
           panNumber: hp.panNumber || 'VERIFIED_ON_FILE',
           aadhaarLast4: hp.aadhaarLast4 || u.kycVerification?.idNumberMasked?.slice(-4) || '0000',
+          aadhaarDocName: hp.aadhaarDocName || u.kycVerification?.documentFileName || 'ID_Proof',
+          aadhaarDocUrl: hp.aadhaarDocUrl || u.kycVerification?.documentUrl || '',
           propertyDocName: hp.propertyDocName || 'Property_Ownership_Doc.pdf',
+          propertyDocUrl: hp.propertyDocUrl || '',
+          avatarUrl: u.avatarUrl || '',
+          userKyc: u.kycVerification || null,
           gstin: hp.gstin,
           ifscCode: hp.ifscCode || 'VERIFIED',
           accountNumberMasked: hp.accountNumberMasked || '••••',
@@ -87,7 +93,47 @@ export default function AdminHostProfileDetailScreen() {
           responseRate: hp.responseRate || 98,
           joinedYear: hp.joinedYear || 2026,
           listings: [],
-          bookings: [],
+          bookings: Array.isArray(data.bookings)
+            ? data.bookings.map((b: Record<string, any>) => ({
+                id: String(b._id),
+                reference: b.reference || '',
+                apartmentId: String(b.apartmentId || ''),
+                apartmentTitle: 'Listed Property',
+                apartmentCity: '',
+                apartmentImage: '',
+                guestId: String(b.guestUserId?._id || b.guestUserId || ''),
+                guestName: b.guestSnapshot?.name || b.guestUserId?.name || 'Guest',
+                guestEmail: b.guestSnapshot?.email || b.guestUserId?.email || '',
+                guestPhone: b.guestSnapshot?.phone || b.guestUserId?.phone || '',
+                guestCity: b.guestUserId?.city || '',
+                guestAvatarUrl: b.guestUserId?.avatarUrl || '',
+                guestKyc: b.guestUserId?.kycVerification,
+                hostId: String(hp._id),
+                hostName: hpName,
+                checkInDate: b.checkInDate || '',
+                checkOutDate: b.checkOutDate || '',
+                nights: Number(b.nights || 1),
+                adults: Number(b.adults || 1),
+                children: Number(b.children || 0),
+                bookingMode: b.bookingMode || 'instant',
+                status: b.status || 'confirmed',
+                paymentStatus: b.paymentStatus || 'captured',
+                refundStatus: b.refundStatus || 'none',
+                settlementStatus: b.settlementStatus || 'held',
+                grossAmountPaise: Number(b.grossAmountPaise || 0),
+                nightlySubtotalPaise: Number(b.nightlySubtotalPaise || 0),
+                cleaningFeePaise: Number(b.cleaningFeePaise || 0),
+                discountPaise: Number(b.discountPaise || 0),
+                guestServiceFeePaise: Number(b.guestServiceFeePaise || 0),
+                commissionPaise: Number(b.commissionPaise || 0),
+                gatewayFeePaise: Number(b.gatewayFeePaise || 0),
+                hostPayablePaise: Number(b.hostPayablePaise || 0),
+                refundAmountPaise: Number(b.refundAmountPaise || 0),
+                cancellationPolicySnapshot: b.cancellationPolicySnapshot || 'Flexible',
+                createdAt: b.createdAt || new Date().toISOString(),
+                reviewed: Boolean(b.reviewed),
+              }))
+            : [],
           reviews: [],
           payments: pays.map((p: Record<string, any>) => ({
             id: String(p._id),
@@ -211,6 +257,43 @@ export default function AdminHostProfileDetailScreen() {
           <Row label="IFSC / Account" value={`${host.ifscCode} • ${host.accountNumberMasked}`} />
           <Row label="Payout Ready" value={host.payoutReady ? 'Active (Auto +8h)' : 'Pending'} />
         </Card>
+
+        <IdentityProofCard
+          title="Owner Identity & Property Documents (Admin Audit)"
+          subtitle="Tap any uploaded document photo to inspect full resolution."
+          personName={host.hostName}
+          avatarUrl={host.avatarUrl}
+          kyc={host.userKyc}
+          panNumber={host.panNumber}
+          aadhaarLast4={host.aadhaarLast4}
+          aadhaarDocUrl={host.aadhaarDocUrl}
+          aadhaarDocName={host.aadhaarDocName}
+          propertyDocUrl={host.propertyDocUrl}
+          propertyDocName={host.propertyDocName}
+          gstin={host.gstin}
+        />
+
+        {host.bookings.filter((b) => b.guestKyc).length > 0 ? (
+          <Card style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>
+              Related Booking Guests KYC ({host.bookings.filter((b) => b.guestKyc).length})
+            </Text>
+            {host.bookings
+              .filter((b) => b.guestKyc)
+              .slice(0, 6)
+              .map((b) => (
+                <View key={b.id} style={{ marginTop: 8 }}>
+                  <IdentityProofCard
+                    title={`${b.reference} • ${b.guestName}`}
+                    subtitle={b.guestEmail || b.guestPhone}
+                    avatarUrl={b.guestAvatarUrl}
+                    kyc={b.guestKyc}
+                    compact
+                  />
+                </View>
+              ))}
+          </Card>
+        ) : null}
 
         <Card style={styles.sectionCard}>
           <Text style={styles.sectionTitle}>Escrow & Booking Ledger Summary</Text>

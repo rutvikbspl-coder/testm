@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "primaryColor": "#E91E5A",
+    "primaryColor": "#FF385C",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.roamverly.app",
@@ -30,7 +30,7 @@
         "INTERNET"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#0B0D11",
+        "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -49,7 +49,7 @@
         "expo-notifications",
         {
           "icon": "./assets/icon.png",
-          "color": "#E91E5A"
+          "color": "#FF385C"
         }
       ],
       [

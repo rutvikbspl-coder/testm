@@ -12,6 +12,8 @@ export interface IHostProfile extends Document {
   payoutReady: boolean;
   panNumber?: string;
   aadhaarLast4?: string;
+  aadhaarDocName?: string;
+  aadhaarDocUrl?: string;
   propertyDocName?: string;
   propertyDocUrl?: string;
   gstin?: string;
@@ -54,6 +56,8 @@ const HostProfileSchema = new Schema<IHostProfile>(
     payoutReady: { type: Boolean, default: false },
     panNumber: { type: String },
     aadhaarLast4: { type: String },
+    aadhaarDocName: { type: String },
+    aadhaarDocUrl: { type: String },
     propertyDocName: { type: String },
     propertyDocUrl: { type: String },
     gstin: { type: String },

@@ -9,6 +9,7 @@ import {
   Divider,
   ScreenWrapper,
 } from '../../../src/components/UI';
+import { IdentityProofCard } from '../../../src/components/IdentityProofCard';
 import { roamverlyApi } from '../../../src/services/api';
 import { useAppState } from '../../../src/store/AppStateContext';
 import { PaymentTransaction } from '../../../src/types/models';
@@ -58,10 +59,14 @@ export default function AdminPaymentDetailScreen() {
         bookingReference: rawPay.bookingReference,
         guestId: String(rawPay.guestUserId?._id || rawPay.guestUserId),
         guestName: rawPay.guestUserId?.name || 'Guest',
+        guestEmail: rawPay.guestUserId?.email,
+        guestKyc: rawPay.guestUserId?.kycVerification,
         hostId: String(
           rawBkg?.hostProfileId || rawPay.hostUserId?._id || rawPay.hostUserId
         ),
         hostName: rawPay.hostUserId?.name || 'Host',
+        hostEmail: rawPay.hostUserId?.email,
+        hostKyc: rawPay.hostUserId?.kycVerification,
         method: rawPay.method || 'UPI',
         status: rawPay.status,
         grossAmountPaise: rawPay.grossAmountPaise,
@@ -158,6 +163,31 @@ export default function AdminPaymentDetailScreen() {
             <Text style={styles.hostProfileBtnText}>Inspect Owner Profile & KYC →</Text>
           </TouchableOpacity>
         </Card>
+
+        {tx.guestKyc || stateBooking?.guestKyc ? (
+          <IdentityProofCard
+            title="Guest Identity Proof (Admin Audit)"
+            subtitle={tx.guestEmail || stateBooking?.guestEmail || tx.bookingReference}
+            personName={tx.guestName}
+            kyc={tx.guestKyc || stateBooking?.guestKyc}
+            compact
+          />
+        ) : null}
+
+        {tx.hostKyc || stateBooking?.hostKyc ? (
+          <IdentityProofCard
+            title="Property Owner Identity Proof (Admin Audit)"
+            subtitle={tx.hostEmail || tx.hostId}
+            personName={tx.hostName}
+            kyc={tx.hostKyc || stateBooking?.hostKyc}
+            panNumber={stateBooking?.hostPanNumber}
+            aadhaarLast4={stateBooking?.hostAadhaarLast4}
+            aadhaarDocUrl={stateBooking?.hostAadhaarDocUrl}
+            propertyDocUrl={stateBooking?.hostPropertyDocUrl}
+            propertyDocName={stateBooking?.hostPropertyDocName}
+            compact
+          />
+        ) : null}
 
         {linkedBooking ? (
           <Card style={styles.sectionCard}>

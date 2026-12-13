@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Image,
   View,
   Text,
   TouchableOpacity,
@@ -102,8 +103,12 @@ export default function BecomeHostWizardScreen() {
   const [step, setStep] = useState(1);
   const [error, setError] = useState<string | undefined>();
   const [uploading, setUploading] = useState<string | null>(null);
-  const [aadhaarDocUrl, setAadhaarDocUrl] = useState('');
-  const [propertyDocUrl, setPropertyDocUrl] = useState('');
+  const [aadhaarDocUrl, setAadhaarDocUrl] = useState(
+    currentUser?.kycVerification?.documentUrl || currentUser?.hostProfile?.aadhaarDocUrl || ''
+  );
+  const [propertyDocUrl, setPropertyDocUrl] = useState(
+    currentUser?.hostProfile?.propertyDocUrl || ''
+  );
 
   // Step 1: Place Type
   const [category, setCategory] = useState<PropertyCategory>('Serviced Loft');
@@ -151,14 +156,18 @@ export default function BecomeHostWizardScreen() {
   // Step 4: KYC, Docs & Payouts
   const [contactPhone, setContactPhone] = useState(currentUser?.phone || '+91 98450 11223');
   const [aadhaar, setAadhaar] = useState(
-    currentUser?.kycVerification?.idNumberMasked ? '5482-9104-7732' : '5482-9104-7732'
+    currentUser?.kycVerification?.idNumberMasked || ''
   );
-  const [aadhaarDocUploaded, setAadhaarDocUploaded] = useState(true);
+  const [aadhaarDocUploaded, setAadhaarDocUploaded] = useState(
+    Boolean(currentUser?.kycVerification?.documentUrl || currentUser?.hostProfile?.aadhaarDocUrl)
+  );
   const [panNumber, setPanNumber] = useState(
-    currentUser?.hostProfile?.panNumber || 'ABCDE1234F'
+    currentUser?.hostProfile?.panNumber || ''
   );
   const [gstin, setGstin] = useState(currentUser?.hostProfile?.gstin || '');
-  const [propertyDocUploaded, setPropertyDocUploaded] = useState(true);
+  const [propertyDocUploaded, setPropertyDocUploaded] = useState(
+    Boolean(currentUser?.hostProfile?.propertyDocUrl)
+  );
   const [bankName, setBankName] = useState('HDFC Bank');
   const [accountNumber, setAccountNumber] = useState('50100482914821');
   const [ifscCode, setIfscCode] = useState(currentUser?.hostProfile?.ifscCode || 'HDFC0001234');
@@ -204,17 +213,18 @@ export default function BecomeHostWizardScreen() {
       }
     }
     if (step === 4) {
+      const hasExistingMasked = /^XXXX-XXXX-\d{4}$/i.test(aadhaar.trim());
       const digits = aadhaar.replace(/\D/g, '');
-      if (digits.length < 12 || !aadhaarDocUploaded) {
-        setError('Verify your 12-digit Aadhaar number and upload Aadhaar front/back.');
+      if ((!hasExistingMasked && digits.length < 12) || !aadhaarDocUploaded || !aadhaarDocUrl) {
+        setError('Enter your 12-digit Aadhaar number and upload your Aadhaar proof photo.');
         return false;
       }
       if (!/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(panNumber.trim().toUpperCase())) {
         setError('Enter a valid 10-character PAN number (e.g., ABCDE1234F).');
         return false;
       }
-      if (!propertyDocUploaded) {
-        setError('Upload Property Ownership / Society NOC document for owner compliance.');
+      if (!propertyDocUploaded || !propertyDocUrl) {
+        setError('Upload Property Ownership / Society NOC proof photo for owner compliance.');
         return false;
       }
       if (!bankName.trim() || accountNumber.replace(/\D/g, '').length < 6 || ifscCode.trim().length < 8) {
@@ -247,6 +257,8 @@ export default function BecomeHostWizardScreen() {
       payoutLabel,
       {
         aadhaarLast4: cleanAadhaar.slice(-4),
+        aadhaarDocName: aadhaarDocUrl ? 'Aadhaar_Proof.jpg' : 'Aadhaar_Front_Back.pdf',
+        aadhaarDocUrl: aadhaarDocUrl || undefined,
         panNumber: panNumber.trim().toUpperCase(),
         gstin: gstin.trim().toUpperCase() || undefined,
         ifscCode: cleanIfsc,
@@ -752,23 +764,28 @@ export default function BecomeHostWizardScreen() {
                     setUploading(null);
                   }
                 }}
-                style={[styles.docBtn, aadhaarDocUploaded && styles.docBtnDone]}
+                style={[styles.docBtn, aadhaarDocUploaded && aadhaarDocUrl ? styles.docBtnDone : null]}
               >
                 <Ionicons
-                  name={aadhaarDocUploaded ? 'checkmark-circle' : 'cloud-upload-outline'}
+                  name={aadhaarDocUploaded && aadhaarDocUrl ? 'checkmark-circle' : 'cloud-upload-outline'}
                   size={18}
-                  color={aadhaarDocUploaded ? SemanticColors.success : BrandColors.deepNavy}
+                  color={aadhaarDocUploaded && aadhaarDocUrl ? SemanticColors.success : BrandColors.deepNavy}
                 />
                 <Text style={styles.docText}>
                   {uploading === 'aadhaar'
-                    ? 'Uploading Aadhaar image...'
+                    ? 'Uploading Aadhaar photo...'
                     : aadhaarDocUrl
-                    ? 'Aadhaar Photo Uploaded (Cloudinary) ✓'
-                    : aadhaarDocUploaded
-                    ? 'Aadhaar Ready (Tap to Upload Photo via Cloudinary)'
-                    : 'Tap to Upload Aadhaar Front & Back (Cloudinary)'}
+                    ? 'Aadhaar Photo Uploaded ✓ (Tap to change)'
+                    : 'Tap to Upload Aadhaar Proof Photo (Required)'}
                 </Text>
               </TouchableOpacity>
+              {aadhaarDocUrl ? (
+                <Image
+                  source={{ uri: aadhaarDocUrl }}
+                  style={{ width: '100%', height: 118, borderRadius: Radii.md, marginBottom: 10 }}
+                  resizeMode="cover"
+                />
+              ) : null}
 
               <View style={styles.row}>
                 <View style={{ flex: 1 }}>
@@ -808,23 +825,28 @@ export default function BecomeHostWizardScreen() {
                     setUploading(null);
                   }
                 }}
-                style={[styles.docBtn, propertyDocUploaded && styles.docBtnDone]}
+                style={[styles.docBtn, propertyDocUploaded && propertyDocUrl ? styles.docBtnDone : null]}
               >
                 <Ionicons
-                  name={propertyDocUploaded ? 'checkmark-circle' : 'document-text-outline'}
+                  name={propertyDocUploaded && propertyDocUrl ? 'checkmark-circle' : 'document-text-outline'}
                   size={18}
-                  color={propertyDocUploaded ? SemanticColors.success : BrandColors.deepNavy}
+                  color={propertyDocUploaded && propertyDocUrl ? SemanticColors.success : BrandColors.deepNavy}
                 />
                 <Text style={styles.docText}>
                   {uploading === 'propertyDoc'
                     ? 'Uploading property NOC...'
                     : propertyDocUrl
-                    ? 'Property Ownership Photo Uploaded (Cloudinary) ✓'
-                    : propertyDocUploaded
-                    ? 'Property NOC Ready (Tap to Upload Photo)'
-                    : 'Tap to Upload Property Deed or NOC (Cloudinary)'}
+                    ? 'Property Ownership Photo Uploaded ✓ (Tap to change)'
+                    : 'Tap to Upload Property Deed / NOC Photo (Required)'}
                 </Text>
               </TouchableOpacity>
+              {propertyDocUrl ? (
+                <Image
+                  source={{ uri: propertyDocUrl }}
+                  style={{ width: '100%', height: 118, borderRadius: Radii.md, marginBottom: 10 }}
+                  resizeMode="cover"
+                />
+              ) : null}
             </Card>
 
             <Card>

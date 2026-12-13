@@ -712,7 +712,7 @@ export default function GuestListingDetailScreen() {
           ))}
         </View>
 
-        <Text style={styles.sectionTitle}>Location & Google Maps</Text>
+        <Text style={styles.sectionTitle}>Location &amp; Interactive Street Map</Text>
         <PropertyMapView
           items={[{ apartment: apt }]}
           selectedId={apt.id}

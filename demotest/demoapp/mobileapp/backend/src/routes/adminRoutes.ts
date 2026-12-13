@@ -81,8 +81,8 @@ adminRouter.get('/payments', async (req, res) => {
 
   const [rawItems, total, hostProfiles] = await Promise.all([
     PaymentAttemptModel.find(filter)
-      .populate('guestUserId', 'name email')
-      .populate('hostUserId', 'name email')
+      .populate('guestUserId', 'name email phone avatarUrl kycVerification')
+      .populate('hostUserId', 'name email phone avatarUrl kycVerification')
       .populate('bookingId', 'reference status checkInDate checkOutDate checkInVerifiedAt checkOutVerifiedAt settlementEligibleAt settledAt unitCode apartmentId hostProfileId')
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
@@ -112,8 +112,8 @@ adminRouter.get('/payments/:id', async (req, res) => {
       select: 'reference status checkInDate checkOutDate checkInVerifiedAt checkOutVerifiedAt settlementEligibleAt settledAt unitCode apartmentId hostProfileId',
       populate: { path: 'apartmentId', select: 'title city' },
     })
-    .populate('guestUserId', 'name email')
-    .populate('hostUserId', 'name email')
+    .populate('guestUserId', 'name email phone avatarUrl kycVerification')
+    .populate('hostUserId', 'name email phone avatarUrl kycVerification')
     .lean();
 
   if (!payment) throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Payment record not found');
@@ -182,7 +182,12 @@ adminRouter.get('/hosts', async (_req, res) => {
       routeAccountId: hp.routeAccountId || '',
       panNumber: hp.panNumber || 'VERIFIED_ON_FILE',
       aadhaarLast4: hp.aadhaarLast4 || u.kycVerification?.idNumberMasked?.slice(-4) || '0000',
+      aadhaarDocName: hp.aadhaarDocName || u.kycVerification?.documentFileName || 'ID_Proof_Document',
+      aadhaarDocUrl: hp.aadhaarDocUrl || u.kycVerification?.documentUrl || '',
       propertyDocName: hp.propertyDocName || 'Property_Ownership_Doc.pdf',
+      propertyDocUrl: hp.propertyDocUrl || '',
+      avatarUrl: u.avatarUrl || '',
+      userKyc: u.kycVerification || null,
       gstin: hp.gstin,
       ifscCode: hp.ifscCode || 'VERIFIED',
       accountNumberMasked: hp.accountNumberMasked || '••••',
@@ -221,6 +226,7 @@ adminRouter.get('/hosts/:id', async (req, res) => {
       .populate('hostProfileId', 'businessName rating reviewCount')
       .lean(),
     BookingModel.find({ $or: [{ hostProfileId: hp._id }, { hostUserId: uId }] })
+      .populate('guestUserId', 'name email phone city avatarUrl kycVerification')
       .sort({ createdAt: -1 })
       .lean(),
     PaymentAttemptModel.find({ hostUserId: uId }).sort({ createdAt: -1 }).lean(),

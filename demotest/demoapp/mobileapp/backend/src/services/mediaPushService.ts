@@ -3,6 +3,7 @@ import axios from 'axios';
 import { env } from '../config/env';
 import { DeviceTokenModel } from '../models/Social';
 import { UserModel } from '../models/User';
+import { sendActivityEmailToUser } from './emailService';
 
 const localUploadedMedia = new Map<string, { buffer: Buffer; mimeType: string; fileName: string }>();
 
@@ -109,7 +110,19 @@ export async function sendExpoPushToUser(params: {
   channelId?: 'default' | 'messages' | 'bookings';
 }): Promise<{ sentCount: number; mode: 'expo' | 'local_mock' }> {
   const user = await UserModel.findById(params.userId).select('pushOptIn status').lean();
-  if (!user || user.status !== 'active' || user.pushOptIn === false) {
+  if (!user || user.status !== 'active') {
+    return { sentCount: 0, mode: 'local_mock' };
+  }
+
+  void sendActivityEmailToUser({
+    userId: params.userId,
+    roleLabel: params.channelId === 'messages' ? 'Guest' : params.deepLink.includes('/(host)') ? 'Owner' : 'Guest',
+    title: params.title,
+    body: params.body,
+    deepLink: params.deepLink,
+  }).catch(() => undefined);
+
+  if (user.pushOptIn === false) {
     return { sentCount: 0, mode: 'local_mock' };
   }
 

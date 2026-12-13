@@ -18,6 +18,7 @@ import {
   verifyCheckOutTimestamp,
 } from '../services/bookingService';
 import { runSettlementRecoveryPass } from '../services/settlementWorker';
+import { sendActivityEmailToUser } from '../services/emailService';
 
 export const hostRouter = Router();
 
@@ -32,6 +33,10 @@ hostRouter.post('/onboarding', requireAuth, async (req, res) => {
     payoutBankLabel: z.string().min(3),
     panNumber: z.string().optional(),
     aadhaarLast4: z.string().optional(),
+    aadhaarDocName: z.string().optional(),
+    aadhaarDocUrl: z.string().optional(),
+    idType: z.enum(['Aadhaar', 'Passport', 'Driving License']).optional(),
+    idNumberMasked: z.string().optional(),
     propertyDocName: z.string().optional(),
     propertyDocUrl: z.string().optional(),
     gstin: z.string().optional(),
@@ -48,8 +53,26 @@ hostRouter.post('/onboarding', requireAuth, async (req, res) => {
 
   if (!user.roles.includes('host')) {
     user.roles.push('host');
-    await user.save();
   }
+  if (parsed.data.aadhaarDocUrl || parsed.data.aadhaarLast4 || parsed.data.idNumberMasked) {
+    user.kycVerification = {
+      idType: parsed.data.idType || user.kycVerification?.idType || 'Aadhaar',
+      idNumberMasked:
+        parsed.data.idNumberMasked ||
+        (parsed.data.aadhaarLast4 ? `XXXX-XXXX-${parsed.data.aadhaarLast4}` : undefined) ||
+        user.kycVerification?.idNumberMasked ||
+        'XXXX-XXXX-0000',
+      documentFileName:
+        parsed.data.aadhaarDocName ||
+        user.kycVerification?.documentFileName ||
+        'Aadhaar_Front_Back.jpg',
+      documentUrl: parsed.data.aadhaarDocUrl || user.kycVerification?.documentUrl,
+      selfieVerified: true,
+      status: 'verified',
+      verifiedAt: new Date(),
+    };
+  }
+  await user.save();
 
   const hostProfile = await HostProfileModel.findOneAndUpdate(
     { userId: user._id },
@@ -63,6 +86,8 @@ hostRouter.post('/onboarding', requireAuth, async (req, res) => {
         payoutBankLabel: parsed.data.payoutBankLabel.trim(),
         ...(parsed.data.panNumber ? { panNumber: parsed.data.panNumber.trim().toUpperCase() } : {}),
         ...(parsed.data.aadhaarLast4 ? { aadhaarLast4: parsed.data.aadhaarLast4.trim() } : {}),
+        ...(parsed.data.aadhaarDocName ? { aadhaarDocName: parsed.data.aadhaarDocName.trim() } : {}),
+        ...(parsed.data.aadhaarDocUrl ? { aadhaarDocUrl: parsed.data.aadhaarDocUrl.trim() } : {}),
         ...(parsed.data.propertyDocName ? { propertyDocName: parsed.data.propertyDocName.trim() } : {}),
         ...(parsed.data.propertyDocUrl ? { propertyDocUrl: parsed.data.propertyDocUrl.trim() } : {}),
         ...(parsed.data.gstin ? { gstin: parsed.data.gstin.trim().toUpperCase() } : {}),
@@ -83,6 +108,14 @@ hostRouter.post('/onboarding', requireAuth, async (req, res) => {
     roles: user.roles,
   });
 
+  void sendActivityEmailToUser({
+    userId: String(user._id),
+    roleLabel: 'Owner',
+    title: `Owner Account Verified • ${hostProfile.businessName}`,
+    body: `Your Bistro & Bed Owner KYC & payout setup (${hostProfile.payoutBankLabel}) is active.`,
+    deepLink: '/(host)/dashboard',
+  }).catch(() => undefined);
+
   res.status(201).json({ hostProfile, roles: user.roles, accessToken });
 });
 
@@ -99,6 +132,8 @@ hostRouter.patch('/profile', async (req, res) => {
     contactPhone: z.string().optional(),
     panNumber: z.string().optional(),
     aadhaarLast4: z.string().optional(),
+    aadhaarDocName: z.string().optional(),
+    aadhaarDocUrl: z.string().optional(),
     propertyDocName: z.string().optional(),
     propertyDocUrl: z.string().optional(),
     gstin: z.string().optional(),
@@ -552,7 +587,7 @@ hostRouter.get('/bookings', async (req, res) => {
   const [items, total] = await Promise.all([
     BookingModel.find(filter)
       .populate('apartmentId', 'title city neighborhood galleryImages checkInTime checkOutTime checkInGuide')
-      .populate('guestUserId', 'name email phone city kycVerification')
+      .populate('guestUserId', 'name email phone city avatarUrl kycVerification')
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)

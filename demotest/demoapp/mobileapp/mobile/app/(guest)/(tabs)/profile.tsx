@@ -3,6 +3,7 @@ import { View, Text, Switch, TouchableOpacity, Image, StyleSheet } from 'react-n
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SupportContactCard } from '../../../src/components/SupportContactCard';
+import { IdentityProofCard } from '../../../src/components/IdentityProofCard';
 import { pickAndUploadImage } from '../../../src/utils/cloudinary';
 import {
   AccountRequiredGate,
@@ -34,7 +35,6 @@ export default function GuestProfileScreen() {
     bookings,
     updateProfile,
     switchRole,
-    scheduleBackgroundTestNotification,
     enableBackgroundPushNotifications,
     pushPermissionStatus,
     confirmAction,
@@ -47,6 +47,13 @@ export default function GuestProfileScreen() {
   const proGuestApartments = apartments.filter((a) => proGuestAptIds.includes(a.id));
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingKyc, setUploadingKyc] = useState(false);
+  const [editingKyc, setEditingKyc] = useState(false);
+  const [kycIdType, setKycIdType] = useState<'Aadhaar' | 'Passport' | 'Driving License'>(
+    currentUser?.kycVerification?.idType || 'Aadhaar'
+  );
+  const [kycIdNumber, setKycIdNumber] = useState(
+    currentUser?.kycVerification?.idNumberMasked || ''
+  );
   const myReviewCount = reviews.filter((r) => r.guestId === currentUser?.id).length;
   const pendingReviewCount = bookings.filter(
     (b) =>
@@ -69,6 +76,10 @@ export default function GuestProfileScreen() {
       setName(currentUser.name);
       setCity(currentUser.city);
       setPhone(currentUser.phone);
+      if (currentUser.kycVerification) {
+        setKycIdType(currentUser.kycVerification.idType);
+        setKycIdNumber(currentUser.kycVerification.idNumberMasked);
+      }
     }
   }, [currentUser?.id]);
 
@@ -178,79 +189,116 @@ export default function GuestProfileScreen() {
           ) : null}
         </Card>
 
-        <Card style={{ gap: 8 }}>
-          <View style={styles.profileRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.cardHeading}>Guest KYC & ID Document (Cloudinary)</Text>
-              <Text style={styles.supportText}>
-                {currentUser?.kycVerification
-                  ? `${currentUser.kycVerification.idType}: ${currentUser.kycVerification.idNumberMasked} • ${
-                      currentUser.kycVerification.documentUrl ? 'Photo on Cloudinary ✓' : 'Verified'
-                    }`
-                  : 'Upload your Aadhaar, Passport, or Driving License photo for faster check-in.'}
-              </Text>
+        <IdentityProofCard
+          title="Your Identity Proof"
+          subtitle="Shared only with hosts on your confirmed bookings & Admin compliance."
+          personName={currentUser?.name}
+          avatarUrl={currentUser?.avatarUrl}
+          kyc={currentUser?.kycVerification}
+          onEditPress={() => setEditingKyc((v) => !v)}
+          editLabel={editingKyc ? 'Close' : 'Edit ID'}
+        />
+
+        {editingKyc || !currentUser?.kycVerification?.documentUrl ? (
+          <Card style={{ gap: 10 }}>
+            <Text style={styles.cardHeading}>Update Government ID Number & Photo</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {(['Aadhaar', 'Passport', 'Driving License'] as const).map((t) => {
+                const active = kycIdType === t;
+                return (
+                  <TouchableOpacity
+                    key={t}
+                    onPress={() => setKycIdType(t)}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 8,
+                      borderRadius: Radii.md,
+                      borderWidth: 1,
+                      borderColor: active ? BrandColors.deepNavy : SemanticColors.borderStrong,
+                      backgroundColor: active ? BrandColors.deepNavy : BrandColors.white,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: '700',
+                        color: active ? BrandColors.white : BrandColors.deepNavy,
+                      }}
+                    >
+                      {t}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
-            <Badge
-              label={currentUser?.kycVerification?.status === 'verified' ? 'Verified' : 'Upload'}
-              bg={
-                currentUser?.kycVerification?.status === 'verified'
-                  ? SemanticColors.successSoft
-                  : BrandColors.warmGoldSoft
-              }
-              fg={
-                currentUser?.kycVerification?.status === 'verified'
-                  ? SemanticColors.success
-                  : BrandColors.warmGoldDark
-              }
+            <InputField
+              label={`${kycIdType} Number`}
+              value={kycIdNumber}
+              onChangeText={setKycIdNumber}
+              placeholder={kycIdType === 'Aadhaar' ? 'e.g. 5482-9104-7732' : 'Document ID Number'}
             />
-          </View>
-          {currentUser?.kycVerification?.documentUrl ? (
-            <Image
-              source={{ uri: currentUser.kycVerification.documentUrl }}
-              style={{ width: '100%', height: 120, borderRadius: Radii.md }}
-            />
-          ) : null}
-          <Button
-            title={
-              uploadingKyc
-                ? 'Uploading ID to Cloudinary...'
-                : currentUser?.kycVerification?.documentUrl
-                ? 'Update KYC ID Photo (Cloudinary)'
-                : 'Upload KYC ID Photo (Cloudinary)'
-            }
-            size="sm"
-            variant="outline"
-            icon="cloud-upload-outline"
-            loading={uploadingKyc}
-            onPress={async () => {
-              setUploadingKyc(true);
-              try {
-                const uploaded = await pickAndUploadImage({
-                  folder: 'roamverly/kyc',
-                  appMode,
-                });
-                if (uploaded) {
-                  updateProfile({
-                    kycVerification: {
-                      idType: currentUser?.kycVerification?.idType || 'Aadhaar',
-                      idNumberMasked: currentUser?.kycVerification?.idNumberMasked || 'XXXX-XXXX-7732',
-                      documentFileName: uploaded.fileName,
-                      documentUrl: uploaded.url,
-                      selfieVerified: true,
-                      status: 'verified',
-                      verifiedAt: new Date().toISOString(),
-                    },
-                  });
-                  setNotice('KYC ID document uploaded to Cloudinary.');
+            <Button
+              title={
+                uploadingKyc
+                  ? 'Uploading ID Photo...'
+                  : currentUser?.kycVerification?.documentUrl
+                  ? 'Save Number & Update ID Photo'
+                  : 'Save Number & Upload ID Photo'
+              }
+              size="sm"
+              variant="gold"
+              icon="cloud-upload-outline"
+              loading={uploadingKyc}
+              onPress={async () => {
+                const clean = kycIdNumber.replace(/[^a-zA-Z0-9]/g, '');
+                if (clean.length < 4) {
+                  showToast('ID Required', `Enter your valid ${kycIdType} number first.`, 'warning');
+                  return;
                 }
-              } catch (err) {
-                showToast('Upload Failed', err instanceof Error ? err.message : 'Unable to upload ID.', 'danger');
-              } finally {
-                setUploadingKyc(false);
-              }
-            }}
-          />
-        </Card>
+                const masked = /^XXXX-XXXX-\d{4}$/i.test(kycIdNumber.trim())
+                  ? kycIdNumber.trim()
+                  : `XXXX-XXXX-${clean.slice(-4)}`;
+                setUploadingKyc(true);
+                try {
+                  const uploaded = await pickAndUploadImage({
+                    folder: 'roamverly/kyc',
+                    appMode,
+                  });
+                  if (uploaded) {
+                    updateProfile({
+                      kycVerification: {
+                        idType: kycIdType,
+                        idNumberMasked: masked,
+                        documentFileName: uploaded.fileName,
+                        documentUrl: uploaded.url,
+                        selfieVerified: true,
+                        status: 'verified',
+                        verifiedAt: new Date().toISOString(),
+                      },
+                    });
+                    setEditingKyc(false);
+                    setNotice('Identity proof number and photo updated.');
+                  } else if (currentUser?.kycVerification?.documentUrl) {
+                    updateProfile({
+                      kycVerification: {
+                        ...currentUser.kycVerification,
+                        idType: kycIdType,
+                        idNumberMasked: masked,
+                      },
+                    });
+                    setEditingKyc(false);
+                    setNotice('Identity proof details updated.');
+                  }
+                } catch (err) {
+                  showToast('Upload Failed', err instanceof Error ? err.message : 'Unable to upload ID.', 'danger');
+                } finally {
+                  setUploadingKyc(false);
+                }
+              }}
+            />
+          </Card>
+        ) : null}
 
         <Card style={{ gap: 8 }}>
           <View style={styles.profileRow}>
@@ -391,14 +439,6 @@ export default function GuestProfileScreen() {
               thumbColor={BrandColors.deepNavy}
             />
           </View>
-          <Button
-            title="Test Mobile Background Push (2.5s)"
-            size="sm"
-            variant="outline"
-            icon="notifications-outline"
-            onPress={() => scheduleBackgroundTestNotification('guest')}
-            style={{ marginTop: 8 }}
-          />
         </Card>
 
         <SupportContactCard role="guest" compact />

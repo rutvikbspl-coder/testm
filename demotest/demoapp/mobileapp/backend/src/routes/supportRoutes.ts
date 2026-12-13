@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AppError, requireAuth } from '../middleware/auth';
 import { NotificationModel, SupportTicketModel } from '../models/Social';
 import { AuditLogModel } from '../models/Booking';
+import { sendActivityEmailToUser } from '../services/emailService';
 
 export const supportRouter = Router();
 
@@ -74,6 +75,14 @@ supportRouter.post('/tickets', async (req, res) => {
       bookingReference: parsed.data.bookingReference,
     },
   });
+
+  void sendActivityEmailToUser({
+    userId: req.auth!.userId,
+    roleLabel: 'Support',
+    title: `Support Ticket Opened • ${reference}`,
+    body: `[${parsed.data.role.toUpperCase()} • ${parsed.data.category}] ${parsed.data.subject} — ${parsed.data.message}`,
+    deepLink: parsed.data.role === 'host' ? '/(host)/(tabs)/more' : '/(guest)/(tabs)/profile',
+  }).catch(() => undefined);
 
   res.status(201).json({ ticket });
 });

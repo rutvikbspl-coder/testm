@@ -2,7 +2,12 @@ import crypto from 'crypto';
 import express, { Router } from 'express';
 import { env } from '../config/env';
 import { OtpChallengeModel, UserModel } from '../models/User';
-import { sendEmailViaBrevo } from '../services/emailService';
+import {
+  buildBrandedEmailHtml,
+  buildBrandedTextSummary,
+  EMAIL_HERO_IMAGES,
+  sendEmailViaBrevo,
+} from '../services/emailService';
 import { performAccountDeletion } from './authRoutes';
 
 function escapeHtml(raw: string): string {
@@ -156,10 +161,19 @@ complianceRouter.post('/account-deletion/request', async (req, res) => {
     codeHash: hashToken(code),
     expiresAt: new Date(Date.now() + 10 * 60 * 1000),
   });
+  const delTemplate = {
+    badgeLabel: 'Account Security',
+    title: 'Confirm Account Deletion',
+    body: 'Enter the 6-digit verification code below on the Bistro & Bed deletion portal to erase your account and profile records.',
+    heroImageUrl: EMAIL_HERO_IMAGES.otp,
+    otpCode: code,
+    facts: [{ label: 'Account Email', value: email }, { label: 'Code Expiry', value: '10 Minutes' }],
+  };
   await sendEmailViaBrevo({
     toEmail: email,
     subject: 'Confirm Bistro & Bed Account Deletion',
-    htmlContent: `<p>Your deletion verification code is <strong>${code}</strong>.</p>`,
+    htmlContent: buildBrandedEmailHtml(delTemplate),
+    textContent: buildBrandedTextSummary(delTemplate),
   });
 
   res.type('html').send(

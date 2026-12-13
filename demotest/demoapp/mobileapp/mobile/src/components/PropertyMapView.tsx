@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -15,13 +16,15 @@ import { BrandColors, Radii, SemanticColors, Spacing, Typography } from '../them
 import { formatInrFromPaise } from '../utils/format';
 import {
   buildGoogleMapsDirectionsUrl,
-  buildGoogleMapsEmbedUrl,
   buildGoogleMapsSearchUrl,
   buildMultiPinMapHtml,
   estimateTravelTimeLabel,
   formatDistanceKm,
+  FreeMapTheme,
   GeoPoint,
   inferCoordinatesFromAddress,
+  searchLiveLocationSuggestions,
+  searchLocationSuggestions,
 } from '../utils/location';
 
 const NativeWebView: React.ComponentType<any> | null =
@@ -36,7 +39,7 @@ export interface ApartmentWithDistance {
 
 const HUB_SHORTCUTS = ['Bengaluru', 'Mumbai', 'Goa', 'Jaipur', 'Pune'] as const;
 
-type MapTab = 'street_pins' | 'google_street' | 'radar';
+type MapTab = 'street_vector' | 'street_light' | 'radar';
 
 export function PropertyMapView({
   items,
@@ -59,7 +62,52 @@ export function PropertyMapView({
   detectingGps?: boolean;
   compact?: boolean;
 }) {
-  const [mapTab, setMapTab] = useState<MapTab>('street_pins');
+  const [mapTab, setMapTab] = useState<MapTab>('street_vector');
+  const [mapQuery, setMapQuery] = useState('');
+  const [liveGeoSuggestions, setLiveGeoSuggestions] = useState<GeoPoint[]>([]);
+
+  useEffect(() => {
+    const clean = mapQuery.trim();
+    if (clean.length < 2 || !onSelectReferencePoint) {
+      setLiveGeoSuggestions([]);
+      return;
+    }
+    let active = true;
+    const t = setTimeout(() => {
+      void searchLiveLocationSuggestions(clean, referencePoint, 5).then((pts) => {
+        if (active) setLiveGeoSuggestions(pts);
+      });
+    }, 260);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, [mapQuery, referencePoint?.lat, referencePoint?.lng]);
+
+  const locationMatches = useMemo(() => {
+    const base = searchLocationSuggestions(mapQuery, 4);
+    const merged = [...base];
+    for (const pt of liveGeoSuggestions) {
+      if (!merged.some((m) => m.label.toLowerCase() === pt.label.toLowerCase())) {
+        merged.push(pt);
+      }
+    }
+    return merged.slice(0, 5);
+  }, [mapQuery, liveGeoSuggestions]);
+
+  const propertyMatches = useMemo(() => {
+    const clean = mapQuery.trim().toLowerCase();
+    if (!clean) return [];
+    return items
+      .filter(
+        ({ apartment: a }) =>
+          a.title.toLowerCase().includes(clean) ||
+          a.city.toLowerCase().includes(clean) ||
+          a.neighborhood.toLowerCase().includes(clean) ||
+          a.address.toLowerCase().includes(clean)
+      )
+      .slice(0, 4);
+  }, [items, mapQuery]);
 
   const sortedByNearest = useMemo(
     () =>
@@ -87,6 +135,8 @@ export function PropertyMapView({
     return () => window.removeEventListener('message', handler);
   }, [onSelectApartment]);
 
+  const mapStyleTheme: FreeMapTheme = mapTab === 'street_light' ? 'positron' : 'liberty';
+
   const multiPinHtml = useMemo(() => {
     if (!activeApt) return '';
     return buildMultiPinMapHtml({
@@ -102,13 +152,11 @@ export function PropertyMapView({
         isSelected: apt.id === activeApt.id,
       })),
       userPoint: referencePoint,
-      preferLeaflet: true,
+      mapStyle: mapStyleTheme,
     });
-  }, [sortedByNearest, activeApt, referencePoint]);
+  }, [sortedByNearest, activeApt, referencePoint, mapStyleTheme]);
 
   if (!activeApt) return null;
-
-  const embedUrl = buildGoogleMapsEmbedUrl(activeApt);
 
   const handleNativeWebMessage = (event: { nativeEvent?: { data?: string } }) => {
     const raw = event?.nativeEvent?.data;
@@ -146,6 +194,69 @@ export function PropertyMapView({
         </View>
 
         {!compact && onSelectReferencePoint ? (
+          <View style={styles.mapSearchBox}>
+            <View style={styles.mapSearchInputRow}>
+              <Ionicons name="search" size={16} color={BrandColors.deepNavy} />
+              <TextInput
+                value={mapQuery}
+                onChangeText={setMapQuery}
+                placeholder="Search location, area or stay name..."
+                placeholderTextColor={SemanticColors.textMuted}
+                style={styles.mapSearchInput}
+              />
+              {mapQuery ? (
+                <TouchableOpacity onPress={() => setMapQuery('')} hitSlop={8}>
+                  <Ionicons name="close-circle" size={16} color={SemanticColors.textMuted} />
+                </TouchableOpacity>
+              ) : null}
+            </View>
+            {(locationMatches.length > 0 || propertyMatches.length > 0) && mapQuery.trim() ? (
+              <View style={styles.mapSuggestBox}>
+                {locationMatches.map((loc) => (
+                  <TouchableOpacity
+                    key={`loc_${loc.label}`}
+                    onPress={() => {
+                      onSelectReferencePoint(loc);
+                      setMapQuery('');
+                    }}
+                    style={styles.mapSuggestRow}
+                  >
+                    <Ionicons name="location-outline" size={15} color={SemanticColors.info} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.mapSuggestTitle} numberOfLines={1}>
+                        {loc.label}
+                      </Text>
+                      <Text style={styles.mapSuggestSub}>Location • Measure distance from here</Text>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+                {propertyMatches.map(({ apartment: p, distanceKm }) => (
+                  <TouchableOpacity
+                    key={`prop_${p.id}`}
+                    onPress={() => {
+                      onSelectApartment(p.id);
+                      setMapQuery('');
+                    }}
+                    style={styles.mapSuggestRow}
+                  >
+                    <Ionicons name="home-outline" size={15} color={BrandColors.warmGold} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.mapSuggestTitle} numberOfLines={1}>
+                        {p.title}
+                      </Text>
+                      <Text style={styles.mapSuggestSub} numberOfLines={1}>
+                        {p.neighborhood}, {p.city} • {formatInrFromPaise(p.nightlyRatePaise)}/nt
+                        {typeof distanceKm === 'number' ? ` • ${formatDistanceKm(distanceKm)}` : ''}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
+        {!compact && onSelectReferencePoint ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -165,7 +276,7 @@ export function PropertyMapView({
                   <Ionicons
                     name="pin-outline"
                     size={12}
-                    color={activeHub ? BrandColors.white : BrandColors.warmGoldDark}
+                    color={activeHub ? BrandColors.white : BrandColors.deepNavy}
                   />
                   <Text style={[styles.hubChipText, activeHub && styles.hubChipTextActive]}>
                     Near {hub}
@@ -178,26 +289,23 @@ export function PropertyMapView({
 
         <View style={styles.modeToggleRow}>
           <TouchableOpacity
-            onPress={() => setMapTab('street_pins')}
-            style={[styles.modePill, mapTab === 'street_pins' && styles.modePillActive]}
+            onPress={() => setMapTab('street_vector')}
+            style={[styles.modePill, mapTab === 'street_vector' && styles.modePillActive]}
           >
             <Text
-              style={[styles.modePillText, mapTab === 'street_pins' && styles.modePillTextActive]}
+              style={[styles.modePillText, mapTab === 'street_vector' && styles.modePillTextActive]}
             >
-              Interactive Pins Map ({sortedByNearest.length})
+              Street Map ({sortedByNearest.length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            onPress={() => setMapTab('google_street')}
-            style={[styles.modePill, mapTab === 'google_street' && styles.modePillActive]}
+            onPress={() => setMapTab('street_light')}
+            style={[styles.modePill, mapTab === 'street_light' && styles.modePillActive]}
           >
             <Text
-              style={[
-                styles.modePillText,
-                mapTab === 'google_street' && styles.modePillTextActive,
-              ]}
+              style={[styles.modePillText, mapTab === 'street_light' && styles.modePillTextActive]}
             >
-              Google Maps View
+              Light View
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -210,7 +318,7 @@ export function PropertyMapView({
           </TouchableOpacity>
         </View>
 
-        {mapTab === 'street_pins' ? (
+        {mapTab !== 'radar' ? (
           <View style={styles.iframeWrap}>
             {Platform.OS === 'web' ? (
               React.createElement('iframe', {
@@ -219,47 +327,21 @@ export function PropertyMapView({
                 style: {
                   border: 0,
                   width: '100%',
-                  height: 270,
+                  height: 275,
                   borderRadius: 12,
                   display: 'block',
                 },
               })
             ) : NativeWebView ? (
               <NativeWebView
-                source={{ html: multiPinHtml }}
-                style={{ width: '100%', height: 270, backgroundColor: '#E8EEF5' }}
+                source={{ html: multiPinHtml, baseUrl: 'https://roamverly.app' }}
+                style={{ width: '100%', height: 275, backgroundColor: '#E8EEF5' }}
                 originWhitelist={['*']}
                 javaScriptEnabled
                 domStorageEnabled
+                mixedContentMode="always"
                 nestedScrollEnabled
                 onMessage={handleNativeWebMessage}
-              />
-            ) : null}
-          </View>
-        ) : mapTab === 'google_street' ? (
-          <View style={styles.iframeWrap}>
-            {Platform.OS === 'web' ? (
-              React.createElement('iframe', {
-                src: embedUrl,
-                title: `${activeApt.title} Google Map`,
-                style: {
-                  border: 0,
-                  width: '100%',
-                  height: 270,
-                  borderRadius: 12,
-                  display: 'block',
-                },
-                loading: 'lazy',
-                referrerPolicy: 'no-referrer-when-downgrade',
-              })
-            ) : NativeWebView ? (
-              <NativeWebView
-                source={{ uri: embedUrl }}
-                style={{ width: '100%', height: 270, backgroundColor: '#E8EEF5' }}
-                originWhitelist={['*']}
-                javaScriptEnabled
-                domStorageEnabled
-                nestedScrollEnabled
               />
             ) : null}
           </View>
@@ -348,7 +430,7 @@ export function PropertyMapView({
             style={styles.mapActionBtn}
           >
             <Ionicons name="map-outline" size={14} color={BrandColors.deepNavy} />
-            <Text style={styles.mapActionText}>Open in Google Maps</Text>
+            <Text style={styles.mapActionText}>Open Maps</Text>
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => Linking.openURL(buildGoogleMapsDirectionsUrl(activeApt, referencePoint))}
@@ -356,7 +438,7 @@ export function PropertyMapView({
           >
             <Ionicons name="navigate-outline" size={14} color={BrandColors.white} />
             <Text style={[styles.mapActionText, { color: BrandColors.white }]}>
-              Google Directions
+              Directions
             </Text>
           </TouchableOpacity>
         </View>
@@ -440,13 +522,49 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: BrandColors.warmGoldSoft,
+    backgroundColor: SemanticColors.surfaceMuted,
     borderWidth: 1,
-    borderColor: BrandColors.warmGold,
+    borderColor: SemanticColors.borderStrong,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: Radii.pill,
   },
+  mapSearchBox: { gap: 4 },
+  mapSearchInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: SemanticColors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: SemanticColors.borderStrong,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  mapSearchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: BrandColors.deepNavy,
+    paddingVertical: 0,
+  },
+  mapSuggestBox: {
+    backgroundColor: BrandColors.white,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: SemanticColors.borderStrong,
+    overflow: 'hidden',
+  },
+  mapSuggestRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: SemanticColors.border,
+  },
+  mapSuggestTitle: { ...Typography.bodySemi, fontSize: 13, color: BrandColors.deepNavy },
+  mapSuggestSub: { ...Typography.caption, fontSize: 11, color: SemanticColors.textSecondary },
   gpsBtnText: { fontSize: 12, fontWeight: '700', color: BrandColors.deepNavy },
   hubRow: { gap: 6, paddingVertical: 2 },
   hubChip: {

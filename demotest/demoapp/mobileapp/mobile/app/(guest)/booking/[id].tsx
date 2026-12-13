@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { StayDateRangePicker } from '../../../src/components/StayDateRangePicker';
 import { ReviewFormCard, ReviewPhotosStrip } from '../../../src/components/ReviewWidgets';
 import { SupportContactCard } from '../../../src/components/SupportContactCard';
+import { IdentityProofCard } from '../../../src/components/IdentityProofCard';
 import { pickAndUploadImage } from '../../../src/utils/cloudinary';
 import {
   AppHeader,
@@ -360,6 +361,28 @@ export default function GuestBookingDetailScreen() {
             </View>
           </Card>
         )}
+
+        <IdentityProofCard
+          title="Verified Owner Identity & Property Proof"
+          subtitle={
+            booking.hostBusinessName
+              ? `${booking.hostBusinessName} • Related Stay Host`
+              : 'Related Stay Host Verification'
+          }
+          personName={booking.hostName}
+          avatarUrl={booking.hostAvatarUrl}
+          kyc={booking.hostKyc}
+          panNumber={booking.hostPanNumber}
+          aadhaarLast4={booking.hostAadhaarLast4}
+          aadhaarDocUrl={booking.hostAadhaarDocUrl}
+          propertyDocName={booking.hostPropertyDocName}
+          propertyDocUrl={booking.hostPropertyDocUrl}
+          compact
+          onEditPress={() =>
+            router.push({ pathname: '/(guest)/host/[id]', params: { id: booking.hostId } })
+          }
+          editLabel="Owner Profile"
+        />
 
         <View style={styles.actionGrid}>
           <Button

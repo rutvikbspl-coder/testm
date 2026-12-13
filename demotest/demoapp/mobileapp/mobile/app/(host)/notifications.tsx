@@ -28,7 +28,6 @@ export default function HostNotificationsScreen() {
     clearAllNotifications,
     pushPermissionStatus,
     enableBackgroundPushNotifications,
-    scheduleBackgroundTestNotification,
   } = useAppState();
   const [notice, setNotice] = useState<string | undefined>();
 
@@ -104,33 +103,25 @@ export default function HostNotificationsScreen() {
             • Escrow Held ({held8h.length} stays):{' '}
             {formatInrFromPaise(held8h.reduce((s, b) => s + b.hostPayablePaise, 0))} net releasing +8h post checkout
           </Text>
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
-            {pushPermissionStatus !== 'granted' ? (
+          {pushPermissionStatus !== 'granted' ? (
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
               <Button
-                title="Enable Background Push"
+                title="Enable Push Notifications"
                 size="sm"
-                variant="gold"
+                variant="primary"
                 icon="notifications"
                 onPress={async () => {
                   const st = await enableBackgroundPushNotifications();
                   setNotice(
                     st === 'granted'
-                      ? 'Background push notifications enabled for this device.'
-                      : 'Allow notifications in device settings to receive background alerts.'
+                      ? 'Push notifications enabled for this device.'
+                      : 'Allow notifications in device settings to receive alerts.'
                   );
                 }}
                 style={{ flex: 1 }}
               />
-            ) : null}
-            <Button
-              title="Test Background Push (3s)"
-              size="sm"
-              variant="primary"
-              icon="notifications-outline"
-              onPress={() => scheduleBackgroundTestNotification('host')}
-              style={{ flex: 1 }}
-            />
-          </View>
+            </View>
+          ) : null}
         </Card>
 
         {list.length === 0 ? (
@@ -202,22 +193,22 @@ export default function HostNotificationsScreen() {
 
 const styles = StyleSheet.create({
   wrap: { padding: Spacing.lg, gap: 12 },
-  simCard: { backgroundColor: '#FFFDF8', borderColor: BrandColors.warmGold, gap: 6 },
+  simCard: { backgroundColor: SemanticColors.surfaceMuted, borderColor: SemanticColors.borderStrong, gap: 6 },
   simTitle: { ...Typography.h3, color: BrandColors.deepNavy },
   simLine: { ...Typography.caption, color: BrandColors.charcoal },
-  simSub: { ...Typography.caption, color: BrandColors.warmGoldDark, fontWeight: '700', marginTop: 4 },
+  simSub: { ...Typography.caption, color: BrandColors.deepNavy, fontWeight: '700', marginTop: 4 },
   triggerRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
   triggerChip: {
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: Radii.pill,
-    backgroundColor: BrandColors.warmGoldSoft,
+    backgroundColor: SemanticColors.surfaceMuted,
     borderWidth: 1,
-    borderColor: BrandColors.warmGold,
+    borderColor: SemanticColors.borderStrong,
   },
   triggerText: { fontSize: 12, fontWeight: '700', color: BrandColors.deepNavy },
   card: { padding: Spacing.md },
-  unreadCard: { borderColor: BrandColors.warmGold, backgroundColor: '#FFFDF8' },
+  unreadCard: { borderColor: SemanticColors.borderStrong, backgroundColor: SemanticColors.surfaceMuted },
   row: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
   mainTap: { flex: 1, flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   iconCircle: {

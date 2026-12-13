@@ -129,7 +129,7 @@ guestRouter.get('/hosts/:id', async (req, res) => {
   const hostProfile = await HostProfileModel.findOne({
     $or: [{ _id: id }, { userId: id }],
   })
-    .populate('userId', 'name phone avatarUrl city')
+    .populate('userId', 'name phone avatarUrl city kycVerification')
     .lean();
   if (!hostProfile) throw new AppError(404, 'HOST_NOT_FOUND', 'Host not found');
 
@@ -318,6 +318,8 @@ guestRouter.get('/bookings/guest', requireAuth, async (req, res) => {
   const [items, total] = await Promise.all([
     BookingModel.find(filter)
       .populate('apartmentId', 'title city neighborhood galleryImages checkInTime checkOutTime checkInGuide')
+      .populate('hostUserId', 'name avatarUrl kycVerification')
+      .populate('hostProfileId', 'businessName verificationStatus panNumber aadhaarLast4 aadhaarDocName aadhaarDocUrl propertyDocName propertyDocUrl')
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -330,6 +332,8 @@ guestRouter.get('/bookings/guest', requireAuth, async (req, res) => {
 guestRouter.get('/bookings/:id', requireAuth, async (req, res) => {
   const booking = await BookingModel.findById(req.params.id)
     .populate('apartmentId')
+    .populate('hostUserId', 'name avatarUrl kycVerification')
+    .populate('hostProfileId', 'businessName verificationStatus panNumber aadhaarLast4 aadhaarDocName aadhaarDocUrl propertyDocName propertyDocUrl')
     .lean();
   if (!booking) throw new AppError(404, 'BOOKING_NOT_FOUND', 'Booking not found');
   const isOwner =

@@ -15,7 +15,12 @@ import { ApartmentModel } from '../models/Apartment';
 import { HostProfileModel } from '../models/HostProfile';
 import { DeviceTokenModel, NotificationModel, WishlistModel } from '../models/Social';
 import { OtpChallengeModel, SessionModel, UserModel } from '../models/User';
-import { sendEmailViaBrevo } from '../services/emailService';
+import {
+  buildBrandedEmailHtml,
+  buildBrandedTextSummary,
+  EMAIL_HERO_IMAGES,
+  sendEmailViaBrevo,
+} from '../services/emailService';
 
 export const authRouter = Router();
 
@@ -46,10 +51,26 @@ authRouter.post('/otp/request', async (req, res) => {
     expiresAt,
   });
 
+  const otpTemplate = {
+    badgeLabel: 'Security Verification',
+    title: 'Your Bistro & Bed Sign-In Code',
+    body: 'Use the 6-digit verification code below to securely sign in or complete your KYC registration on Bistro & Bed.',
+    heroImageUrl: EMAIL_HERO_IMAGES.otp,
+    otpCode: code,
+    facts: [
+      { label: 'Email Address', value: email },
+      { label: 'Account Status', value: existingUser && existingUser.status === 'active' ? 'Existing Member' : 'New Registration' },
+      { label: 'Code Expiry', value: '10 Minutes' },
+    ],
+    ctaLabel: 'Enter Code in App',
+    footerNote: 'If you did not request this login code, you can safely ignore this email.',
+  };
+
   const delivery = await sendEmailViaBrevo({
     toEmail: email,
-    subject: 'Your Bistro & Bed verification code',
-    htmlContent: `<p>Your Bistro & Bed 6-digit login code is <strong>${code}</strong>. It expires in 10 minutes.</p>`,
+    subject: `Your Bistro & Bed verification code: ${code}`,
+    htmlContent: buildBrandedEmailHtml(otpTemplate),
+    textContent: buildBrandedTextSummary(otpTemplate),
   });
 
   res.json({
@@ -388,10 +409,25 @@ authRouter.post('/public-delete/request', async (req, res) => {
     codeHash: hashToken(code),
     expiresAt: new Date(Date.now() + 10 * 60 * 1000),
   });
+  const deleteTemplate = {
+    badgeLabel: 'Account Security',
+    title: 'Confirm Account Deletion',
+    body: 'We received a request to permanently delete your Bistro & Bed account and personal data. Enter the 6-digit security code below to confirm.',
+    heroImageUrl: EMAIL_HERO_IMAGES.otp,
+    otpCode: code,
+    facts: [
+      { label: 'Account Email', value: email },
+      { label: 'Action', value: 'Permanent Data Erasure' },
+      { label: 'Code Expiry', value: '10 Minutes' },
+    ],
+    footerNote: 'If you did not request account deletion, change nothing and contact Bistro & Bed Care immediately.',
+  };
+
   const delivery = await sendEmailViaBrevo({
     toEmail: email,
     subject: 'Confirm Bistro & Bed Account Deletion',
-    htmlContent: `<p>Your Bistro & Bed account deletion verification code is <strong>${code}</strong>. Enter this code to permanently delete your personal data.</p>`,
+    htmlContent: buildBrandedEmailHtml(deleteTemplate),
+    textContent: buildBrandedTextSummary(deleteTemplate),
   });
   res.json({
     ok: true,

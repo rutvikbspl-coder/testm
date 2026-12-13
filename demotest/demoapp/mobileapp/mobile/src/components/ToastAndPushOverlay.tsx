@@ -166,7 +166,7 @@ export function ToastAndPushOverlay() {
               style={styles.toastMain}
             >
               <View style={styles.logoBadgeWrap}>
-                <RoamverlyMark size={40} variant="light" />
+                <RoamverlyMark size={40} variant="navy" />
                 <View style={[styles.statusDot, { backgroundColor: accent }]}>
                   <Ionicons name={iconName} size={10} color={BrandColors.white} />
                 </View>
@@ -185,7 +185,7 @@ export function ToastAndPushOverlay() {
               </View>
             </TouchableOpacity>
             <TouchableOpacity onPress={dismissToast} style={styles.closeBtn}>
-              <Ionicons name="close" size={16} color="#CBD5E1" />
+              <Ionicons name="close" size={16} color={SemanticColors.textSecondary} />
             </TouchableOpacity>
           </Animated.View>
         </View>
@@ -208,14 +208,16 @@ const styles = StyleSheet.create({
     maxWidth: 520,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: BrandColors.deepNavy,
+    backgroundColor: BrandColors.white,
     borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: SemanticColors.border,
     borderLeftWidth: 4,
     paddingHorizontal: Spacing.md,
     paddingVertical: 11,
     shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
+    shadowOpacity: 0.14,
+    shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
     elevation: 10,
   },
@@ -242,14 +244,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
-    borderColor: BrandColors.deepNavy,
+    borderColor: BrandColors.white,
   },
   copy: { flex: 1 },
   topLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  appTag: { fontSize: 10, fontWeight: '800', color: BrandColors.warmGold, letterSpacing: 0.8 },
-  nowTag: { fontSize: 10, color: '#94A3B8' },
-  title: { ...Typography.bodySemi, color: BrandColors.white, marginTop: 1 },
-  body: { fontSize: 12, color: '#E2E8F0', lineHeight: 16, marginTop: 1 },
+  appTag: { fontSize: 10, fontWeight: '800', color: SemanticColors.textSecondary, letterSpacing: 0.8 },
+  nowTag: { fontSize: 10, color: SemanticColors.textMuted },
+  title: { ...Typography.bodySemi, color: BrandColors.deepNavy, marginTop: 1 },
+  body: { fontSize: 12, color: SemanticColors.textSecondary, lineHeight: 16, marginTop: 1 },
   closeBtn: { padding: 6, marginLeft: 4 },
   modalBackdrop: {
     flex: 1,

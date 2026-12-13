@@ -103,6 +103,8 @@ interface HostOnboardingConfig {
   payoutBankLabel: string;
   panNumber?: string;
   aadhaarLast4?: string;
+  aadhaarDocName?: string;
+  aadhaarDocUrl?: string;
   propertyDocName?: string;
   propertyDocUrl?: string;
   gstin?: string;
@@ -212,7 +214,7 @@ interface AppStateContextValue {
     }
   ) => Promise<boolean>;
   updateProfile: (patch: Partial<Pick<UserAccount, 'name' | 'phone' | 'city' | 'avatarUrl' | 'marketingOptIn' | 'pushOptIn' | 'kycVerification'>>) => void;
-  updateHostProfile: (patch: Partial<Pick<HostProfile, 'businessName' | 'bio' | 'address' | 'payoutBankLabel'>>) => void;
+  updateHostProfile: (patch: Partial<Pick<HostProfile, 'businessName' | 'bio' | 'address' | 'payoutBankLabel' | 'panNumber' | 'aadhaarLast4' | 'aadhaarDocName' | 'aadhaarDocUrl' | 'propertyDocName' | 'propertyDocUrl'>>) => void;
 
   // Guest interactions
   toggleSaved: (apartmentId: string) => void;
@@ -571,7 +573,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       payoutReady: Boolean(hp.payoutReady),
       panNumber: hp.panNumber,
       aadhaarLast4: hp.aadhaarLast4,
+      aadhaarDocName: hp.aadhaarDocName,
+      aadhaarDocUrl: hp.aadhaarDocUrl,
       propertyDocName: hp.propertyDocName,
+      propertyDocUrl: hp.propertyDocUrl,
       gstin: hp.gstin,
       ifscCode: hp.ifscCode,
       accountNumberMasked: hp.accountNumberMasked,
@@ -588,9 +593,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   ): BookingRecord => {
     const aptObj = typeof b.apartmentId === 'object' && b.apartmentId ? b.apartmentId : null;
     const guestObj = typeof b.guestUserId === 'object' && b.guestUserId ? b.guestUserId : null;
+    const hostObj = typeof b.hostUserId === 'object' && b.hostUserId ? b.hostUserId : null;
+    const hostProfileObj = typeof b.hostProfileId === 'object' && b.hostProfileId ? b.hostProfileId : null;
     const aptId = String(aptObj?._id || b.apartmentId);
     const matchedApt = aptFallback || apartments.find((a) => a.id === aptId);
     const guideCode = aptObj?.checkInGuide?.accessCode || matchedApt?.checkInGuide?.accessCode;
+    const guestUserIdStr = String(guestObj?._id || b.guestUserId);
     return {
       id: String(b._id),
       reference: b.reference,
@@ -603,14 +611,25 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=1000&q=80',
       unitId: b.unitId ? String(b.unitId) : undefined,
       unitCode: b.unitCode,
-      guestId: String(guestObj?._id || b.guestUserId),
+      guestId: guestUserIdStr,
       guestName: b.guestSnapshot?.name || guestObj?.name || currentUser?.name || 'Guest',
-      guestEmail: b.guestSnapshot?.email || guestObj?.email || currentUser?.email || '',
-      guestPhone: b.guestSnapshot?.phone || guestObj?.phone || currentUser?.phone || '+91 98450 11223',
-      guestCity: guestObj?.city || currentUser?.city || 'Bengaluru',
-      guestKyc: guestObj?.kycVerification || currentUser?.kycVerification,
-      hostId: String(b.hostProfileId || matchedApt?.hostId || b.hostUserId),
-      hostName: matchedApt?.hostName || 'Verified Owner',
+      guestEmail: b.guestSnapshot?.email || guestObj?.email || '',
+      guestPhone: b.guestSnapshot?.phone || guestObj?.phone || '+91 98450 11223',
+      guestCity: guestObj?.city || 'Bengaluru',
+      guestAvatarUrl: guestObj?.avatarUrl,
+      guestKyc:
+        guestObj?.kycVerification ||
+        (currentUser?.id && guestUserIdStr === currentUser.id ? currentUser.kycVerification : undefined),
+      hostId: String(hostProfileObj?._id || b.hostProfileId || matchedApt?.hostId || hostObj?._id || b.hostUserId),
+      hostName: hostObj?.name || matchedApt?.hostName || 'Verified Owner',
+      hostBusinessName: hostProfileObj?.businessName,
+      hostAvatarUrl: hostObj?.avatarUrl,
+      hostKyc: hostObj?.kycVerification,
+      hostPanNumber: hostProfileObj?.panNumber,
+      hostAadhaarLast4: hostProfileObj?.aadhaarLast4,
+      hostAadhaarDocUrl: hostProfileObj?.aadhaarDocUrl || hostObj?.kycVerification?.documentUrl,
+      hostPropertyDocName: hostProfileObj?.propertyDocName,
+      hostPropertyDocUrl: hostProfileObj?.propertyDocUrl,
       checkInDate: b.checkInDate,
       checkOutDate: b.checkOutDate,
       nights: b.nights || 1,
@@ -1265,8 +1284,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           bookingReference: p.bookingReference,
           guestId: String(p.guestUserId?._id || p.guestUserId),
           guestName: p.guestUserId?.name || 'Guest',
+          guestEmail: p.guestUserId?.email,
+          guestKyc: p.guestUserId?.kycVerification,
           hostId: String(p.hostProfileId || p.hostUserId?._id || p.hostUserId),
           hostName: p.hostUserId?.name || 'Host',
+          hostEmail: p.hostUserId?.email,
+          hostKyc: p.hostUserId?.kycVerification,
           method: p.method || 'UPI',
           status: p.status,
           grossAmountPaise: p.grossAmountPaise,
@@ -1339,7 +1362,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
               routeAccountId: h.routeAccountId || '',
               panNumber: h.panNumber || 'VERIFIED_ON_FILE',
               aadhaarLast4: h.aadhaarLast4 || '0000',
+              aadhaarDocName: h.aadhaarDocName || h.userKyc?.documentFileName,
+              aadhaarDocUrl: h.aadhaarDocUrl || h.userKyc?.documentUrl,
               propertyDocName: h.propertyDocName || 'Property_Ownership_Doc.pdf',
+              propertyDocUrl: h.propertyDocUrl,
+              avatarUrl: h.avatarUrl,
+              userKyc: h.userKyc || null,
               gstin: h.gstin,
               ifscCode: h.ifscCode || 'VERIFIED',
               accountNumberMasked: h.accountNumberMasked || '••••',
@@ -1796,6 +1824,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           payoutBankLabel: payoutBankLabel.trim(),
           panNumber: kyc?.panNumber,
           aadhaarLast4: kyc?.aadhaarLast4,
+          aadhaarDocName: kyc?.aadhaarDocName || options?.kycVerification?.documentFileName,
+          aadhaarDocUrl: kyc?.aadhaarDocUrl || options?.kycVerification?.documentUrl,
+          idType: options?.kycVerification?.idType,
+          idNumberMasked: options?.kycVerification?.idNumberMasked,
           propertyDocName: kyc?.propertyDocName,
           propertyDocUrl: kyc?.propertyDocUrl,
           gstin: kyc?.gstin,
@@ -1826,7 +1858,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
                       payoutReady: Boolean(hp.payoutReady),
                       panNumber: hp.panNumber || kyc?.panNumber,
                       aadhaarLast4: hp.aadhaarLast4 || kyc?.aadhaarLast4,
+                      aadhaarDocName: hp.aadhaarDocName || kyc?.aadhaarDocName,
+                      aadhaarDocUrl: hp.aadhaarDocUrl || kyc?.aadhaarDocUrl,
                       propertyDocName: hp.propertyDocName || kyc?.propertyDocName,
+                      propertyDocUrl: hp.propertyDocUrl || kyc?.propertyDocUrl,
                       gstin: hp.gstin || kyc?.gstin,
                       ifscCode: hp.ifscCode || kyc?.ifscCode,
                       accountNumberMasked: hp.accountNumberMasked || kyc?.accountNumberMasked,
@@ -2062,7 +2097,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateHostProfile = (
-    patch: Partial<Pick<HostProfile, 'businessName' | 'bio' | 'address' | 'payoutBankLabel'>>
+    patch: Partial<Pick<HostProfile, 'businessName' | 'bio' | 'address' | 'payoutBankLabel' | 'panNumber' | 'aadhaarLast4' | 'aadhaarDocName' | 'aadhaarDocUrl' | 'propertyDocName' | 'propertyDocUrl'>>
   ) => {
     setCurrentUser((prev) => {
       if (!prev || !prev.hostProfile) return prev;

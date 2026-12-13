@@ -203,9 +203,13 @@ export default function AdminHostsDirectoryScreen() {
 
               <View style={styles.metricsRow}>
                 <View style={styles.metricCell}>
-                  <Text style={styles.metricLabel}>KYC & Payout</Text>
+                  <Text style={styles.metricLabel}>Identity & Property KYC</Text>
                   <Text style={styles.metricVal}>
-                    PAN {h.panNumber} • {h.accountNumberMasked}
+                    Aadhaar {h.aadhaarLast4} • PAN {h.panNumber}
+                  </Text>
+                  <Text style={styles.meta}>
+                    {h.aadhaarDocUrl || h.userKyc?.documentUrl ? 'ID Photo ✓' : 'ID On File'} •{' '}
+                    {h.propertyDocUrl ? 'Property Photo ✓' : 'NOC On File'} • {h.accountNumberMasked}
                   </Text>
                 </View>
                 <View style={styles.metricCellRight}>

@@ -160,7 +160,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.lg,
     borderWidth: 1,
-    borderColor: 'rgba(233, 30, 90, 0.35)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
     gap: 14,
   },
   heroTopRow: {
@@ -182,7 +182,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: 'rgba(233, 30, 90, 0.45)',
+    borderColor: 'rgba(255, 255, 255, 0.28)',
     backgroundColor: 'rgba(255,255,255,0.08)',
   },
   slidesBtnText: { fontSize: 12, fontWeight: '700', color: BrandColors.white },

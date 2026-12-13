@@ -38,11 +38,11 @@ export default function AuthLoginAndSignupScreen() {
 
   // Sign In states
   const [signInMethod, setSignInMethod] = useState<'otp' | 'admin'>('otp');
-  const [email, setEmail] = useState('guest.demo@roamverly.example');
+  const [email, setEmail] = useState('makrutvik303@gmail.com');
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'email' | 'otp'>('email');
   const [secondsLeft, setSecondsLeft] = useState(45);
-  const [adminEmail, setAdminEmail] = useState('admin.readonly@roamverly.example');
+  const [adminEmail, setAdminEmail] = useState('makrutvik303@gmail.com');
   const [adminPassword, setAdminPassword] = useState('RoamverlyAdminReadOnly!2026');
 
   // Sign Up & KYC states
@@ -59,15 +59,15 @@ export default function AuthLoginAndSignupScreen() {
 
   // KYC Verification fields
   const [idType, setIdType] = useState<IdDocType>('Aadhaar');
-  const [idNumber, setIdNumber] = useState('5482-9104-7732');
-  const [idDocUploaded, setIdDocUploaded] = useState(true);
+  const [idNumber, setIdNumber] = useState('');
+  const [idDocUploaded, setIdDocUploaded] = useState(false);
   const [selfieChecked, setSelfieChecked] = useState(true);
 
   // Host Extra Verification & Bank fields
   const [businessName, setBusinessName] = useState('Deshpande Serviced Homes');
   const [propertyAddress, setPropertyAddress] = useState('12th Main, Indiranagar, Bengaluru');
-  const [panNumber, setPanNumber] = useState('ABCDE1234F');
-  const [propertyDocUploaded, setPropertyDocUploaded] = useState(true);
+  const [panNumber, setPanNumber] = useState('');
+  const [propertyDocUploaded, setPropertyDocUploaded] = useState(false);
   const [gstin, setGstin] = useState('');
   const [bankName, setBankName] = useState('HDFC Bank');
   const [accountNumber, setAccountNumber] = useState('50100482910421');
@@ -223,8 +223,8 @@ export default function AuthLoginAndSignupScreen() {
       setError(`Enter a valid ${idType} document number.`);
       return;
     }
-    if (!idDocUploaded) {
-      setError(`Please upload ${idType} front & back document for verification.`);
+    if (!idDocUploaded || !idDocUrl) {
+      setError(`Please upload your ${idType} proof photo before continuing.`);
       return;
     }
     if (!selfieChecked) {
@@ -241,8 +241,8 @@ export default function AuthLoginAndSignupScreen() {
         setError('Enter a valid 10-character PAN Card (e.g. ABCDE1234F).');
         return;
       }
-      if (!propertyDocUploaded) {
-        setError('Please upload Property Ownership / Rental NOC / Utility Bill.');
+      if (!propertyDocUploaded || !propertyDocUrl) {
+        setError('Please upload Property Ownership / Rental NOC photo.');
         return;
       }
       if (!bankName.trim() || accountNumber.trim().length < 6 || ifscCode.trim().length < 8) {
@@ -287,6 +287,10 @@ export default function AuthLoginAndSignupScreen() {
           payoutBankLabel: `${bankName.trim()} •••• ${accountNumber.trim().slice(-4)} (IFSC ${ifscCode.trim().toUpperCase()})`,
           panNumber: panNumber.trim().toUpperCase(),
           aadhaarLast4: last4,
+          aadhaarDocName: `${idType.replace(' ', '_')}_Proof.jpg`,
+          aadhaarDocUrl: idDocUrl,
+          idType,
+          idNumberMasked: maskedId,
           propertyDocName: propertyDocUrl ? 'Property_Doc.jpg' : 'Property_Ownership_NOC.pdf',
           propertyDocUrl: propertyDocUrl || undefined,
           gstin: gstin.trim().toUpperCase() || undefined,
@@ -397,6 +401,7 @@ export default function AuthLoginAndSignupScreen() {
                     <Text style={styles.quickDbLabel}>Select Account by Role:</Text>
                     <View style={styles.subTabs}>
                       {[
+                        { label: 'Rutvik (Guest/Owner)', email: 'makrutvik303@gmail.com' },
                         { label: 'Guest • Aarav', email: 'guest.demo@roamverly.example' },
                         { label: 'Guest • Riya', email: 'riya.deshpande@roamverly.example' },
                         { label: 'Owner • Meera', email: 'host.demo@roamverly.example' },
@@ -668,21 +673,19 @@ export default function AuthLoginAndSignupScreen() {
             <View style={styles.docCheckRow}>
               <TouchableOpacity
                 onPress={() => handleCloudinaryPick('kyc', 'roamverly/kyc')}
-                style={[styles.docBtn, idDocUploaded && styles.docBtnDone]}
+                style={[styles.docBtn, idDocUploaded && idDocUrl ? styles.docBtnDone : null]}
               >
                 <Ionicons
-                  name={idDocUploaded ? 'checkmark-circle' : 'cloud-upload-outline'}
+                  name={idDocUploaded && idDocUrl ? 'checkmark-circle' : 'cloud-upload-outline'}
                   size={16}
-                  color={idDocUploaded ? SemanticColors.success : BrandColors.deepNavy}
+                  color={idDocUploaded && idDocUrl ? SemanticColors.success : BrandColors.deepNavy}
                 />
                 <Text style={styles.docBtnText}>
                   {uploadingField === 'kyc'
-                    ? 'Uploading KYC document...'
+                    ? 'Uploading ID photo...'
                     : idDocUrl
-                    ? `${idType} Photo Uploaded to Cloudinary ✓`
-                    : idDocUploaded
-                    ? `${idType} Front & Back Ready (Tap to Upload Photo)`
-                    : `Upload ${idType} Front & Back (Cloudinary)`}
+                    ? `${idType} Photo Uploaded ✓ (Tap to change)`
+                    : `Upload ${idType} Proof Photo (Required)`}
                 </Text>
               </TouchableOpacity>
 
@@ -700,6 +703,13 @@ export default function AuthLoginAndSignupScreen() {
                 </Text>
               </TouchableOpacity>
             </View>
+            {idDocUrl ? (
+              <Image
+                source={{ uri: idDocUrl }}
+                style={{ width: '100%', height: 120, borderRadius: Radii.md, marginTop: 10 }}
+                resizeMode="cover"
+              />
+            ) : null}
           </Card>
 
           {signupRole === 'host' ? (
@@ -742,23 +752,28 @@ export default function AuthLoginAndSignupScreen() {
               </View>
               <TouchableOpacity
                 onPress={() => handleCloudinaryPick('property', 'roamverly/host-docs')}
-                style={[styles.docBtn, propertyDocUploaded && styles.docBtnDone, { marginBottom: 12 }]}
+                style={[styles.docBtn, propertyDocUploaded && propertyDocUrl ? styles.docBtnDone : null, { marginBottom: 12 }]}
               >
                 <Ionicons
-                  name={propertyDocUploaded ? 'checkmark-circle' : 'document-attach-outline'}
+                  name={propertyDocUploaded && propertyDocUrl ? 'checkmark-circle' : 'document-attach-outline'}
                   size={16}
-                  color={propertyDocUploaded ? SemanticColors.success : BrandColors.deepNavy}
+                  color={propertyDocUploaded && propertyDocUrl ? SemanticColors.success : BrandColors.deepNavy}
                 />
                 <Text style={styles.docBtnText}>
                   {uploadingField === 'property'
-                    ? 'Uploading property doc...'
+                    ? 'Uploading property proof...'
                     : propertyDocUrl
-                    ? 'Property Ownership Photo Uploaded (Cloudinary) ✓'
-                    : propertyDocUploaded
-                    ? 'Property NOC Ready (Tap to Upload Photo)'
-                    : 'Upload Ownership Deed / NOC (Cloudinary)'}
+                    ? 'Property Ownership Photo Uploaded ✓ (Tap to change)'
+                    : 'Upload Ownership Deed / NOC Photo (Required)'}
                 </Text>
               </TouchableOpacity>
+              {propertyDocUrl ? (
+                <Image
+                  source={{ uri: propertyDocUrl }}
+                  style={{ width: '100%', height: 120, borderRadius: Radii.md, marginBottom: 12 }}
+                  resizeMode="cover"
+                />
+              ) : null}
               <Divider />
               <InputField label="Payout Bank Name" value={bankName} onChangeText={setBankName} />
               <View style={styles.row}>

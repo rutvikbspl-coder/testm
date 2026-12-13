@@ -28,9 +28,12 @@ import { getEachStayDate, isValidIsoDateRange } from '../../src/utils/format';
 import {
   calculateDistanceKm,
   detectDeviceGeoPoint,
+  formatDistanceKm,
   geocodeAddressQuery,
   GeoPoint,
   inferCoordinatesFromAddress,
+  searchLiveLocationSuggestions,
+  searchLocationSuggestions,
 } from '../../src/utils/location';
 import {
   getProGuestApartmentIds,
@@ -56,6 +59,7 @@ export default function GuestSearchScreen() {
     notifyOwnerOfGuestInterest,
   } = useAppState();
   const [cityQuery, setCityQuery] = useState('');
+  const [queryFocused, setQueryFocused] = useState(false);
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [selectedCity, setSelectedCity] = useState('All');
   const [checkInDate, setCheckInDate] = useState('2026-12-10');
@@ -133,6 +137,37 @@ export default function GuestSearchScreen() {
     setDetectingGps(false);
     setIsSearching(false);
   };
+
+  const [livePlaces, setLivePlaces] = useState<GeoPoint[]>([]);
+
+  useEffect(() => {
+    const clean = cityQuery.trim();
+    if (clean.length < 2) {
+      setLivePlaces([]);
+      return;
+    }
+    let active = true;
+    const t = setTimeout(() => {
+      void searchLiveLocationSuggestions(clean, referencePoint, 5).then((pts) => {
+        if (active) setLivePlaces(pts);
+      });
+    }, 260);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, [cityQuery, referencePoint?.lat, referencePoint?.lng]);
+
+  const locationSuggestions = useMemo(() => {
+    const base = searchLocationSuggestions(cityQuery, 4);
+    const merged = [...base];
+    for (const pt of livePlaces) {
+      if (!merged.some((m) => m.label.toLowerCase() === pt.label.toLowerCase())) {
+        merged.push(pt);
+      }
+    }
+    return merged.slice(0, 5);
+  }, [cityQuery, livePlaces]);
 
   const proGuestApartmentIds = useMemo(
     () => new Set(getProGuestApartmentIds(bookings, currentUser?.id, currentUser?.email)),
@@ -308,16 +343,25 @@ export default function GuestSearchScreen() {
         <InputField
           placeholder="Search city, street address, neighborhood, or title..."
           value={cityQuery}
-          onChangeText={setCityQuery}
+          onFocus={() => setQueryFocused(true)}
+          onChangeText={(txt) => {
+            setCityQuery(txt);
+            setQueryFocused(true);
+          }}
           rightSlot={
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               {cityQuery ? (
-                <TouchableOpacity onPress={() => setCityQuery('')}>
+                <TouchableOpacity
+                  onPress={() => {
+                    setCityQuery('');
+                    setQueryFocused(false);
+                  }}
+                >
                   <Ionicons name="close-circle" size={18} color={SemanticColors.textMuted} />
                 </TouchableOpacity>
               ) : null}
               <TouchableOpacity onPress={handleDetectGps}>
-                <Ionicons name="locate" size={19} color={BrandColors.warmGoldDark} />
+                <Ionicons name="locate" size={19} color={BrandColors.deepNavy} />
               </TouchableOpacity>
               <TouchableOpacity onPress={() => setShowFilters((s) => !s)}>
                 <Ionicons
@@ -329,6 +373,30 @@ export default function GuestSearchScreen() {
             </View>
           }
         />
+
+        {queryFocused && cityQuery.trim().length > 0 && locationSuggestions.length > 0 ? (
+          <Card style={styles.suggestCard}>
+            {locationSuggestions.map((loc) => (
+              <TouchableOpacity
+                key={`srch_loc_${loc.label}`}
+                onPress={() => {
+                  setReferencePoint(loc);
+                  setCityQuery(loc.label.split(',')[0]);
+                  setSortBy('nearest');
+                  setViewMode('map');
+                  setQueryFocused(false);
+                }}
+                style={styles.suggestRow}
+              >
+                <Ionicons name="location-outline" size={16} color={SemanticColors.info} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.suggestTitle}>{loc.label}</Text>
+                  <Text style={styles.suggestSub}>Set map center &amp; calculate distances</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </Card>
+        ) : null}
 
         <ScrollView
           horizontal
@@ -623,4 +691,16 @@ const styles = StyleSheet.create({
   },
   switchLabel: { ...Typography.bodyMedium, color: BrandColors.charcoal },
   amenityWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  suggestCard: { padding: Spacing.xs, marginBottom: Spacing.md, gap: 2 },
+  suggestRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: SemanticColors.border,
+  },
+  suggestTitle: { ...Typography.bodySemi, fontSize: 13, color: BrandColors.deepNavy },
+  suggestSub: { ...Typography.caption, fontSize: 11, color: SemanticColors.textSecondary },
 });

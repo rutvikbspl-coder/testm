@@ -1,7 +1,27 @@
 import { Platform } from 'react-native';
 import { ApartmentListing } from '../types/models';
 
-export const GOOGLE_MAPS_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || '';
+// Google Maps API is disabled (0 API keys required). Free OpenFreeMap + MapLibre vector maps + Photon/OSM geocoding are active.
+export const GOOGLE_MAPS_API_KEY = '';
+
+export type FreeMapTheme = 'liberty' | 'bright' | 'positron';
+
+export function searchLocationSuggestions(query: string, limit = 5): GeoPoint[] {
+  const clean = query.trim().toLowerCase();
+  if (!clean) return [];
+  const seen = new Set<string>();
+  const matches: GeoPoint[] = [];
+  for (const [key, pt] of Object.entries(KNOWN_INDIA_HUBS)) {
+    if (key.includes(clean) || pt.label.toLowerCase().includes(clean)) {
+      if (!seen.has(pt.label)) {
+        seen.add(pt.label);
+        matches.push(pt);
+        if (matches.length >= limit) break;
+      }
+    }
+  }
+  return matches;
+}
 
 export interface GeoPoint {
   lat: number;
@@ -92,21 +112,26 @@ export function buildMultiPinMapHtml(params: {
     isSelected: boolean;
   }>;
   userPoint?: GeoPoint | null;
+  mapStyle?: FreeMapTheme;
   preferLeaflet?: boolean;
 }): string {
+  const styleName: FreeMapTheme = params.mapStyle || 'liberty';
   const payload = JSON.stringify({
     properties: params.properties,
     userPoint: params.userPoint || null,
+    styleUrl: `https://tiles.openfreemap.org/styles/${styleName}`,
   });
-  const apiKey = params.preferLeaflet ? '' : GOOGLE_MAPS_API_KEY.trim();
 
   return `<!DOCTYPE html>
 <html>
 <head>
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
   html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #eef2f6; overflow: hidden; }
+  .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { font-size: 9px; opacity: 0.7; }
   .bnb-marker-wrap {
     width: 0 !important;
     height: 0 !important;
@@ -120,17 +145,21 @@ export function buildMultiPinMapHtml(params: {
     align-items: center;
     gap: 4px;
     background: #ffffff;
-    color: #0B0D11;
-    border: 2px solid #0B0D11;
+    color: #222222;
+    border: 1.5px solid #222222;
     border-radius: 999px;
-    padding: 4px 10px;
+    padding: 5px 10px;
     font-size: 11px;
     line-height: 14px;
     font-weight: 800;
     white-space: nowrap;
-    box-shadow: 0 3px 10px rgba(0,0,0,0.25);
+    box-shadow: 0 3px 10px rgba(0,0,0,0.22);
     transform: translate(-50%, calc(-100% - 7px));
     cursor: pointer;
+    transition: transform 0.14s ease, background 0.14s ease;
+  }
+  .bnb-pin:hover {
+    transform: translate(-50%, calc(-100% - 9px)) scale(1.04);
   }
   .bnb-pin::after {
     content: '';
@@ -142,16 +171,16 @@ export function buildMultiPinMapHtml(params: {
     height: 0;
     border-left: 5px solid transparent;
     border-right: 5px solid transparent;
-    border-top: 6px solid #0B0D11;
+    border-top: 6px solid #222222;
   }
   .bnb-pin.selected {
-    background: #E91E5A;
+    background: #FF385C;
     color: #ffffff;
     border-color: #ffffff;
     z-index: 999 !important;
   }
   .bnb-pin.selected::after {
-    border-top-color: #E91E5A;
+    border-top-color: #FF385C;
   }
   .user-pin-badge {
     display: inline-flex;
@@ -165,23 +194,66 @@ export function buildMultiPinMapHtml(params: {
     font-weight: 900;
     letter-spacing: 0.4px;
     border: 2px solid #ffffff;
-    box-shadow: 0 0 0 5px rgba(29,91,191,0.28);
+    box-shadow: 0 0 0 6px rgba(29,91,191,0.26);
     transform: translate(-50%, -50%);
     white-space: nowrap;
+  }
+  .map-floating-tools {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 900;
+    display: flex;
+    gap: 6px;
+  }
+  .map-tool-btn {
+    background: rgba(255,255,255,0.95);
+    color: #222222;
+    border: 1px solid #dddddd;
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.14);
+  }
+  .map-tool-btn.active {
+    background: #222222;
+    color: #ffffff;
+    border-color: #222222;
   }
 </style>
 </head>
 <body>
 <div id="map"></div>
+<div class="map-floating-tools">
+  <button id="fitBtn" class="map-tool-btn" type="button">Fit All</button>
+  <button id="tiltBtn" class="map-tool-btn" type="button">3D View</button>
+</div>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
   const DATA = ${payload};
-  const GOOGLE_KEY = ${JSON.stringify(apiKey)};
   let fallbackStarted = false;
+
+  function notifySelect(apartmentId) {
+    try {
+      if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'BNB_MAP_SELECT', apartmentId }));
+      }
+    } catch (err) {}
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'BNB_MAP_SELECT', apartmentId }, '*');
+      }
+    } catch (err) {}
+  }
 
   function renderLeafletFallback() {
     if (fallbackStarted || typeof L === 'undefined') return;
     fallbackStarted = true;
+    const tiltBtn = document.getElementById('tiltBtn');
+    if (tiltBtn) tiltBtn.style.display = 'none';
     const container = document.getElementById('map');
     container.innerHTML = '';
     const center = DATA.userPoint
@@ -190,9 +262,19 @@ export function buildMultiPinMapHtml(params: {
 
     const map = L.map('map', { zoomControl: false, attributionControl: false }).setView(center, 11);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-      maxZoom: 18
-    }).addTo(map);
+    const streetTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{y}/{x}{r}.png', {
+      maxZoom: 19,
+      subdomains: 'abcd'
+    });
+    let switchedOsm = false;
+    streetTiles.on('tileerror', () => {
+      if (switchedOsm) return;
+      switchedOsm = true;
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19
+      }).addTo(map);
+    });
+    streetTiles.addTo(map);
 
     const bounds = [];
     if (DATA.userPoint) {
@@ -221,170 +303,167 @@ export function buildMultiPinMapHtml(params: {
       const m = L.marker([p.lat, p.lng], { icon, zIndexOffset: p.isSelected ? 1000 : 10 }).addTo(map);
       m.bindPopup(
         '<b>' + p.title + '</b><br/>' + p.address +
-        (p.distanceLabel ? '<br/><span style="color:#B81345;font-weight:700">' + p.distanceLabel + '</span>' : '')
+        (p.distanceLabel ? '<br/><span style="color:#222222;font-weight:700">' + p.distanceLabel + '</span>' : '')
       );
-      m.on('click', () => {
-        try {
-          if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-            window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'BNB_MAP_SELECT', apartmentId: p.id }));
-          }
-        } catch (err) {}
-        try {
-          if (window.parent && window.parent !== window) {
-            window.parent.postMessage({ type: 'BNB_MAP_SELECT', apartmentId: p.id }, '*');
-          }
-        } catch (err) {}
-      });
+      m.on('click', () => notifySelect(p.id));
       if (p.isSelected) selectedProp = p;
     });
 
     if (DATA.userPoint && selectedProp) {
       L.polyline(
         [[DATA.userPoint.lat, DATA.userPoint.lng], [selectedProp.lat, selectedProp.lng]],
-        { color: '#E91E5A', weight: 3, dashArray: '6, 8', opacity: 0.9 }
+        { color: '#FF385C', weight: 3, dashArray: '6, 8', opacity: 0.9 }
       ).addTo(map);
     }
 
-    if (bounds.length > 1) {
-      map.fitBounds(bounds, { padding: [46, 38], maxZoom: 13 });
-    } else if (bounds.length === 1) {
-      map.setView(bounds[0], 13);
-    }
+    const fitFn = () => {
+      if (bounds.length > 1) map.fitBounds(bounds, { padding: [46, 38], maxZoom: 13 });
+      else if (bounds.length === 1) map.setView(bounds[0], 13);
+    };
+    fitFn();
+    const fitBtn = document.getElementById('fitBtn');
+    if (fitBtn) fitBtn.onclick = fitFn;
   }
 
-  window.gm_authFailure = function () {
-    renderLeafletFallback();
-  };
-
-  window.initBnbGoogleMap = function () {
+  function renderMapLibreVector() {
+    if (typeof maplibregl === 'undefined') {
+      renderLeafletFallback();
+      return;
+    }
+    let map;
     try {
-      if (!window.google || !window.google.maps) {
-        renderLeafletFallback();
-        return;
-      }
-      const center = DATA.userPoint
-        ? { lat: DATA.userPoint.lat, lng: DATA.userPoint.lng }
-        : (DATA.properties[0] ? { lat: DATA.properties[0].lat, lng: DATA.properties[0].lng } : { lat: 12.9716, lng: 77.5946 });
+      const selectedProp = DATA.properties.find(p => p.isSelected) || DATA.properties[0];
+      const initialCenter = DATA.userPoint
+        ? [DATA.userPoint.lng, DATA.userPoint.lat]
+        : (selectedProp ? [selectedProp.lng, selectedProp.lat] : [77.5946, 12.9716]);
 
-      const map = new google.maps.Map(document.getElementById('map'), {
-        center,
-        zoom: 12,
-        mapTypeControl: false,
-        streetViewControl: false,
-        fullscreenControl: true,
+      map = new maplibregl.Map({
+        container: 'map',
+        style: DATA.styleUrl,
+        center: initialCenter,
+        zoom: 11.5,
+        pitch: 0,
+        attributionControl: false
       });
 
-      const bounds = new google.maps.LatLngBounds();
-      const info = new google.maps.InfoWindow();
+      map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'bottom-right');
 
-      if (DATA.userPoint) {
-        const userPos = { lat: DATA.userPoint.lat, lng: DATA.userPoint.lng };
-        bounds.extend(userPos);
-        new google.maps.Marker({
-          position: userPos,
-          map,
-          title: 'Your Location: ' + (DATA.userPoint.label || 'Current Point'),
-          icon: {
-            path: google.maps.SymbolPath.CIRCLE,
-            scale: 9,
-            fillColor: '#1D5BBF',
-            fillOpacity: 1,
-            strokeColor: '#FFFFFF',
-            strokeWeight: 3,
-          },
-        });
-      }
+      let styleLoaded = false;
+      const timeoutId = setTimeout(() => {
+        if (!styleLoaded) {
+          try { map.remove(); } catch (e) {}
+          renderLeafletFallback();
+        }
+      }, 4500);
 
-      let selectedProp = DATA.properties.find(p => p.isSelected) || DATA.properties[0];
-
-      DATA.properties.forEach(p => {
-        const pos = { lat: p.lat, lng: p.lng };
-        bounds.extend(pos);
-        const pinLabel = p.priceLabel + (p.distanceLabel ? ' • ' + p.distanceLabel.replace(' away', '') : '');
-        const marker = new google.maps.Marker({
-          position: pos,
-          map,
-          title: p.title,
-          label: {
-            text: pinLabel,
-            color: '#FFFFFF',
-            fontSize: '11px',
-            fontWeight: '700',
-          },
-          icon: {
-            path: google.maps.SymbolPath.BACKWARD_CLOSED_ARROW,
-            scale: p.isSelected ? 7 : 5.5,
-            fillColor: p.isSelected ? '#E91E5A' : '#0B0D11',
-            fillOpacity: 1,
-            strokeColor: '#FFFFFF',
-            strokeWeight: 2,
-            labelOrigin: new google.maps.Point(0, -3.5),
-          },
-          zIndex: p.isSelected ? 999 : 10,
-        });
-
-        marker.addListener('click', () => {
-          info.setContent(
-            '<div style="font-family:sans-serif;max-width:220px;">' +
-            '<b>' + p.title + '</b><br/>' +
-            '<span style="font-size:12px;color:#52525b">' + p.address + '</span>' +
-            (p.distanceLabel ? '<div style="margin-top:4px;color:#B81345;font-weight:700">' + p.distanceLabel + '</div>' : '') +
-            '</div>'
-          );
-          info.open(map, marker);
-          try {
-            if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-              window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'BNB_MAP_SELECT', apartmentId: p.id }));
-            }
-          } catch (err) {}
-          try {
-            if (window.parent && window.parent !== window) {
-              window.parent.postMessage({ type: 'BNB_MAP_SELECT', apartmentId: p.id }, '*');
-            }
-          } catch (err) {}
-        });
-
-        if (p.isSelected) selectedProp = p;
+      map.on('error', (e) => {
+        if (!styleLoaded) {
+          clearTimeout(timeoutId);
+          try { map.remove(); } catch (err) {}
+          renderLeafletFallback();
+        }
       });
 
-      if (DATA.userPoint && selectedProp) {
-        new google.maps.Polyline({
-          path: [
-            { lat: DATA.userPoint.lat, lng: DATA.userPoint.lng },
-            { lat: selectedProp.lat, lng: selectedProp.lng },
-          ],
-          geodesic: true,
-          strokeOpacity: 0,
-          icons: [{
-            icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, scale: 3, strokeColor: '#E91E5A' },
-            offset: '0',
-            repeat: '12px',
-          }],
-          map,
-        });
-      }
+      map.on('load', () => {
+        styleLoaded = true;
+        clearTimeout(timeoutId);
 
-      if (DATA.properties.length > 0) {
-        map.fitBounds(bounds, 40);
-      }
-    } catch (e) {
+        const coordsList = [];
+
+        if (DATA.userPoint && selectedProp) {
+          map.addSource('route-line', {
+            type: 'geojson',
+            data: {
+              type: 'Feature',
+              geometry: {
+                type: 'LineString',
+                coordinates: [
+                  [DATA.userPoint.lng, DATA.userPoint.lat],
+                  [selectedProp.lng, selectedProp.lat]
+                ]
+              }
+            }
+          });
+          map.addLayer({
+            id: 'route-line-layer',
+            type: 'line',
+            source: 'route-line',
+            paint: {
+              'line-color': '#FF385C',
+              'line-width': 3,
+              'line-dasharray': [2, 2]
+            }
+          });
+        }
+
+        if (DATA.userPoint) {
+          coordsList.push([DATA.userPoint.lng, DATA.userPoint.lat]);
+          const uEl = document.createElement('div');
+          uEl.className = 'bnb-marker-wrap';
+          uEl.innerHTML = '<div class="user-pin-badge">YOU</div>';
+          new maplibregl.Marker({ element: uEl, anchor: 'center' })
+            .setLngLat([DATA.userPoint.lng, DATA.userPoint.lat])
+            .setPopup(new maplibregl.Popup({ offset: 14 }).setHTML('<b>Your Location</b><br/>' + (DATA.userPoint.label || 'Current Point')))
+            .addTo(map);
+        }
+
+        DATA.properties.forEach((p) => {
+          coordsList.push([p.lng, p.lat]);
+          const wrap = document.createElement('div');
+          wrap.className = 'bnb-marker-wrap';
+          const pin = document.createElement('div');
+          pin.className = 'bnb-pin' + (p.isSelected ? ' selected' : '');
+          pin.textContent = p.priceLabel + (p.distanceLabel ? ' • ' + p.distanceLabel.replace(' away', '') : '');
+          pin.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            notifySelect(p.id);
+          });
+          wrap.appendChild(pin);
+
+          const marker = new maplibregl.Marker({ element: wrap, anchor: 'bottom' })
+            .setLngLat([p.lng, p.lat])
+            .setPopup(
+              new maplibregl.Popup({ offset: 22 }).setHTML(
+                '<b>' + p.title + '</b><br/>' + p.address +
+                (p.distanceLabel ? '<br/><span style="color:#FF385C;font-weight:700">' + p.distanceLabel + '</span>' : '')
+              )
+            )
+            .addTo(map);
+          marker.getElement().style.zIndex = p.isSelected ? '50' : '10';
+        });
+
+        const fitAll = () => {
+          if (coordsList.length > 1) {
+            const b = coordsList.reduce(
+              (acc, c) => acc.extend(c),
+              new maplibregl.LngLatBounds(coordsList[0], coordsList[0])
+            );
+            map.fitBounds(b, { padding: 48, maxZoom: 13.5, duration: 550 });
+          } else if (coordsList.length === 1) {
+            map.flyTo({ center: coordsList[0], zoom: 13.5, duration: 550 });
+          }
+        };
+        fitAll();
+
+        const fitBtn = document.getElementById('fitBtn');
+        if (fitBtn) fitBtn.onclick = fitAll;
+
+        const tiltBtn = document.getElementById('tiltBtn');
+        if (tiltBtn) {
+          let is3d = false;
+          tiltBtn.onclick = () => {
+            is3d = !is3d;
+            tiltBtn.classList.toggle('active', is3d);
+            map.easeTo({ pitch: is3d ? 50 : 0, bearing: is3d ? -12 : 0, duration: 500 });
+          };
+        }
+      });
+    } catch (err) {
       renderLeafletFallback();
     }
-  };
-
-  if (GOOGLE_KEY) {
-    const s = document.createElement('script');
-    s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(GOOGLE_KEY) + '&callback=initBnbGoogleMap';
-    s.async = true;
-    s.defer = true;
-    s.onerror = renderLeafletFallback;
-    document.head.appendChild(s);
-    setTimeout(() => {
-      if (!window.google || !window.google.maps) renderLeafletFallback();
-    }, 3500);
-  } else {
-    renderLeafletFallback();
   }
+
+  renderMapLibreVector();
 </script>
 </body>
 </html>`;
@@ -421,7 +500,63 @@ export function inferCoordinatesFromAddress(
   };
 }
 
-let googleGeocodeDenied = false;
+/**
+ * Free Google-Places-style autocomplete using curated hubs + Komoot Photon + Nominatim (0 API keys).
+ */
+export async function searchLiveLocationSuggestions(
+  query: string,
+  biasPoint?: GeoPoint | null,
+  limit = 5
+): Promise<GeoPoint[]> {
+  const trimmed = query.trim();
+  const localMatches = searchLocationSuggestions(trimmed, limit);
+  if (trimmed.length < 2) return localMatches;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3200);
+    const biasParams = biasPoint
+      ? `&lat=${encodeURIComponent(biasPoint.lat)}&lon=${encodeURIComponent(biasPoint.lng)}`
+      : '';
+    const res = await fetch(
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(trimmed)}&limit=${limit}${biasParams}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = (await res.json()) as {
+        features?: Array<{
+          geometry?: { coordinates?: [number, number] };
+          properties?: { name?: string; city?: string; state?: string; country?: string };
+        }>;
+      };
+      const photonMatches: GeoPoint[] = [];
+      for (const f of data?.features || []) {
+        const coords = f.geometry?.coordinates;
+        if (!coords || coords.length < 2) continue;
+        const p = f.properties || {};
+        const label = [p.name, p.city, p.state].filter(Boolean).slice(0, 2).join(', ') || trimmed;
+        if (
+          !localMatches.some((l) => l.label.toLowerCase() === label.toLowerCase()) &&
+          !photonMatches.some((m) => m.label.toLowerCase() === label.toLowerCase())
+        ) {
+          photonMatches.push({ lat: Number(coords[1]), lng: Number(coords[0]), label });
+        }
+      }
+      if (photonMatches.length > 0) {
+        return [...localMatches, ...photonMatches].slice(0, limit);
+      }
+    }
+  } catch {
+    // Fallback to Nominatim below
+  }
+
+  const fallback = await geocodeAddressQuery(trimmed);
+  if (fallback && !localMatches.some((l) => l.label.toLowerCase() === fallback.label.toLowerCase())) {
+    return [fallback, ...localMatches].slice(0, limit);
+  }
+  return localMatches;
+}
 
 export async function geocodeAddressQuery(query: string): Promise<GeoPoint | null> {
   const trimmed = query.trim();
@@ -434,40 +569,33 @@ export async function geocodeAddressQuery(query: string): Promise<GeoPoint | nul
     }
   }
 
-  if (GOOGLE_MAPS_API_KEY && !googleGeocodeDenied) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3500);
-      const res = await fetch(
-        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(
-          trimmed
-        )}&key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}`,
-        { signal: controller.signal }
-      );
-      clearTimeout(timer);
-      if (res.ok) {
-        const gData = (await res.json()) as {
-          status?: string;
-          results?: Array<{
-            formatted_address?: string;
-            geometry?: { location?: { lat?: number; lng?: number } };
-          }>;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3200);
+    const photonRes = await fetch(
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(trimmed)}&limit=1`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (photonRes.ok) {
+      const pData = (await photonRes.json()) as {
+        features?: Array<{
+          geometry?: { coordinates?: [number, number] };
+          properties?: { name?: string; city?: string; state?: string };
+        }>;
+      };
+      const f = pData?.features?.[0];
+      if (f?.geometry?.coordinates && f.geometry.coordinates.length >= 2) {
+        const props = f.properties || {};
+        return {
+          lat: Number(f.geometry.coordinates[1]),
+          lng: Number(f.geometry.coordinates[0]),
+          label: [props.name, props.city, props.state].filter(Boolean).slice(0, 2).join(', ') || trimmed,
         };
-        if (gData.status === 'REQUEST_DENIED') {
-          googleGeocodeDenied = true;
-        }
-        const first = gData.results?.[0];
-        if (first?.geometry?.location?.lat && first?.geometry?.location?.lng) {
-          return {
-            lat: first.geometry.location.lat,
-            lng: first.geometry.location.lng,
-            label: first.formatted_address?.split(',').slice(0, 2).join(',') || trimmed,
-          };
-        }
       }
-    } catch {
-      // Fallback cleanly to Nominatim
     }
+  } catch {
+    // Fallback to Nominatim below
   }
 
   try {
@@ -541,6 +669,7 @@ export function buildGoogleMapsDirectionsUrl(
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}${originParam}`;
 }
 
+/* Unused Google Maps embed helper retained in comments:
 export function buildGoogleMapsEmbedUrl(
   apt: Pick<ApartmentListing, 'address' | 'neighborhood' | 'city' | 'mapCoords'>
 ): string {
@@ -550,4 +679,5 @@ export function buildGoogleMapsEmbedUrl(
       : `${apt.mapCoords.lat},${apt.mapCoords.lng}`;
   return `https://maps.google.com/maps?q=${encodeURIComponent(q)}&z=14&output=embed`;
 }
+*/
 

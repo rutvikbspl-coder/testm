@@ -1,6 +1,7 @@
 import {
   ApartmentListing,
   BookingRecord,
+  KycVerificationInfo,
   PaymentTransaction,
   ReviewItem,
   UserAccount,
@@ -21,7 +22,12 @@ export interface AdminHostSummary {
   routeAccountId: string;
   panNumber: string;
   aadhaarLast4: string;
+  aadhaarDocName?: string;
+  aadhaarDocUrl?: string;
   propertyDocName: string;
+  propertyDocUrl?: string;
+  avatarUrl?: string;
+  userKyc?: KycVerificationInfo | null;
   gstin?: string;
   ifscCode: string;
   accountNumberMasked: string;

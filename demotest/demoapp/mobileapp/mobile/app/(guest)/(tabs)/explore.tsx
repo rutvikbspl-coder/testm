@@ -18,6 +18,8 @@ import {
   geocodeAddressQuery,
   GeoPoint,
   inferCoordinatesFromAddress,
+  searchLiveLocationSuggestions,
+  searchLocationSuggestions,
 } from '../../../src/utils/location';
 import {
   getProGuestApartmentIds,
@@ -64,6 +66,7 @@ export default function GuestExploreScreen() {
   const didMountSearchRef = useRef(false);
 
   const [searchInput, setSearchInput] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'All' | PropertyCategory>('All');
   const [quickFilter, setQuickFilter] = useState<QuickDiscoveryFilter>('all');
@@ -204,6 +207,58 @@ export default function GuestExploreScreen() {
     }
   }, [debouncedQuery, filteredWithDistance.length]);
 
+  const [livePlaces, setLivePlaces] = useState<GeoPoint[]>([]);
+
+  useEffect(() => {
+    const clean = searchInput.trim();
+    if (clean.length < 2) {
+      setLivePlaces([]);
+      return;
+    }
+    let active = true;
+    const t = setTimeout(() => {
+      void searchLiveLocationSuggestions(clean, referencePoint, 5).then((pts) => {
+        if (active) setLivePlaces(pts);
+      });
+    }, 260);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, [searchInput, referencePoint?.lat, referencePoint?.lng]);
+
+  const locationSuggestions = useMemo(() => {
+    const base = searchLocationSuggestions(searchInput, 4);
+    const merged = [...base];
+    for (const pt of livePlaces) {
+      if (!merged.some((m) => m.label.toLowerCase() === pt.label.toLowerCase())) {
+        merged.push(pt);
+      }
+    }
+    return merged.slice(0, 5);
+  }, [searchInput, livePlaces]);
+
+  const propertySuggestions = useMemo(() => {
+    const clean = searchInput.trim().toLowerCase();
+    if (!clean) return [];
+    return apartments
+      .filter(
+        (a) =>
+          a.status === 'published' &&
+          (a.title.toLowerCase().includes(clean) ||
+            a.city.toLowerCase().includes(clean) ||
+            a.neighborhood.toLowerCase().includes(clean) ||
+            a.address.toLowerCase().includes(clean))
+      )
+      .slice(0, 4)
+      .map((apt) => ({
+        apartment: apt,
+        distanceKm: referencePoint
+          ? calculateDistanceKm(referencePoint.lat, referencePoint.lng, apt.mapCoords.lat, apt.mapCoords.lng)
+          : undefined,
+      }));
+  }, [apartments, searchInput, referencePoint]);
+
   const nearestHighlighted = filteredWithDistance[0];
 
   return (
@@ -275,21 +330,31 @@ export default function GuestExploreScreen() {
             <Ionicons name="search" size={19} color={BrandColors.deepNavy} />
             <TextInput
               value={searchInput}
-              onChangeText={setSearchInput}
+              onFocus={() => setSearchFocused(true)}
+              onChangeText={(txt) => {
+                setSearchInput(txt);
+                setSearchFocused(true);
+              }}
               placeholder="Search city, address, area or stay..."
               placeholderTextColor={SemanticColors.textMuted}
               style={styles.searchInput}
               returnKeyType="search"
             />
             {searchInput ? (
-              <TouchableOpacity onPress={() => setSearchInput('')} hitSlop={8}>
+              <TouchableOpacity
+                onPress={() => {
+                  setSearchInput('');
+                  setSearchFocused(false);
+                }}
+                hitSlop={8}
+              >
                 <Ionicons name="close-circle" size={18} color={SemanticColors.textMuted} />
               </TouchableOpacity>
             ) : null}
             <TouchableOpacity
               onPress={handleDetectNearMe}
               style={styles.nearMePill}
-              accessibilityLabel="Find nearest property on Google Maps"
+              accessibilityLabel="Find nearest property on street map"
             >
               <Ionicons name="locate" size={14} color={BrandColors.deepNavy} />
               <Text style={styles.nearMeText}>Near Me</Text>
@@ -303,6 +368,61 @@ export default function GuestExploreScreen() {
             </TouchableOpacity>
           </View>
 
+          {searchFocused &&
+          searchInput.trim().length > 0 &&
+          (locationSuggestions.length > 0 || propertySuggestions.length > 0) ? (
+            <View style={styles.suggestDropdown}>
+              {locationSuggestions.map((loc) => (
+                <TouchableOpacity
+                  key={`exp_loc_${loc.label}`}
+                  onPress={() => {
+                    setReferencePoint(loc);
+                    setSearchInput(loc.label.split(',')[0]);
+                    setQuickFilter('nearest');
+                    setShowInlineMap(true);
+                    setSearchFocused(false);
+                  }}
+                  style={styles.suggestRow}
+                >
+                  <View style={styles.suggestIconPin}>
+                    <Ionicons name="location" size={14} color={SemanticColors.info} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.suggestTitle} numberOfLines={1}>
+                      {loc.label}
+                    </Text>
+                    <Text style={styles.suggestSub}>Location • Show distance &amp; stays near here</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+              {propertySuggestions.map(({ apartment: apt, distanceKm }) => (
+                <TouchableOpacity
+                  key={`exp_prop_${apt.id}`}
+                  onPress={() => {
+                    setSelectedMapAptId(apt.id);
+                    setShowInlineMap(true);
+                    setSearchFocused(false);
+                    router.push({ pathname: '/(guest)/listing/[id]', params: { id: apt.id } });
+                  }}
+                  style={styles.suggestRow}
+                >
+                  <View style={styles.suggestIconHome}>
+                    <Ionicons name="home-outline" size={14} color={BrandColors.deepNavy} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.suggestTitle} numberOfLines={1}>
+                      {apt.title}
+                    </Text>
+                    <Text style={styles.suggestSub} numberOfLines={1}>
+                      {apt.neighborhood}, {apt.city}
+                      {typeof distanceKm === 'number' ? ` • ${formatDistanceKm(distanceKm)}` : ''}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
+          ) : null}
+
           <View style={styles.searchFooterRow}>
             <TouchableOpacity
               onPress={() => setShowInlineMap((v) => !v)}
@@ -311,10 +431,10 @@ export default function GuestExploreScreen() {
               <Ionicons
                 name={showInlineMap ? 'map' : 'map-outline'}
                 size={14}
-                color={BrandColors.warmGoldDark}
+                color={BrandColors.deepNavy}
               />
               <Text style={styles.mapToggleText}>
-                {showInlineMap ? 'Hide Google Map' : 'See Nearest on Google Map'}
+                {showInlineMap ? 'Hide Street Map' : 'Show Nearest on Map'}
               </Text>
             </TouchableOpacity>
             {nearestHighlighted && typeof nearestHighlighted.distanceKm === 'number' ? (
@@ -629,8 +749,40 @@ const styles = StyleSheet.create({
   mapToggleText: {
     fontSize: 12,
     fontWeight: '700',
-    color: BrandColors.warmGoldDark,
+    color: BrandColors.deepNavy,
   },
+  suggestDropdown: {
+    borderTopWidth: 1,
+    borderTopColor: SemanticColors.border,
+    marginTop: 4,
+    paddingTop: 4,
+  },
+  suggestRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: SemanticColors.border,
+  },
+  suggestIconPin: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: SemanticColors.infoSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  suggestIconHome: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: SemanticColors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  suggestTitle: { ...Typography.bodySemi, fontSize: 13, color: BrandColors.deepNavy },
+  suggestSub: { ...Typography.caption, fontSize: 11, color: SemanticColors.textSecondary },
   nearestHint: {
     ...Typography.caption,
     color: SemanticColors.textSecondary,
